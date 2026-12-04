@@ -48,7 +48,37 @@ def bash(command, cwd):
     return _truncate("\n".join(output_parts).strip())
 
 
+def read_files(path: str, start_line: int, end_line: int):
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        lines = f.read().splitlines()
+
+    total_lines = len(lines)
+    if total_lines == 0:
+        return "File is empty"
+
+    start = max(1, start_line)
+    end = total_lines if end_line is None else min(total_lines, end_line)
+
+    if start > total_lines:
+        return f"Start line {start} is past end of file ({total_lines} lines)"
+    if end < start:
+        return "end_line must be >= start_line"
+
+    selected = lines[start - 1 : end]
+    numbered_lines = [
+        f"{idx}: {content}" for idx, content in enumerate(selected, start=start_line)
+    ]
+    headers = f"Showing lines {start}-{end} of total {total_lines}"
+    return headers + "\n" + "\n".join(numbered_lines)
+
+
 if __name__ == "__main__":
     import os
 
-    print(bash("ls", os.getcwd()))
+    print(
+        read_files(
+            path=f"{os.getcwd()}/backend/backend_parakeet.py",
+            start_line=34,
+            end_line=46,
+        )
+    )

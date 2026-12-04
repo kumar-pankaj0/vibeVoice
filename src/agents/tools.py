@@ -39,11 +39,12 @@ def bash(command, cwd):
                 parts.append(stream)
 
         msg = "\n".join(parts).strip()
-        return f"returncode : exe.returncode, errors = {_truncate(msg)}"
+        return f"timeout after {exe.timeout}s, errors = {_truncate(msg)}"
 
     output_parts = []
     for stream in (process.stdout, process.stderr):
-        output_parts.append(stream)
+        if stream:
+            output_parts.append(stream)
 
     return _truncate("\n".join(output_parts).strip())
 
@@ -66,11 +67,62 @@ def read_files(path: str, start_line: int, end_line: int):
 
     selected = lines[start - 1 : end]
     numbered_lines = [
-        f"{idx}: {content}" for idx, content in enumerate(selected, start=start_line)
+        f"{idx}: {content}" for idx, content in enumerate(selected, start=start)
     ]
     headers = f"Showing lines {start}-{end} of total {total_lines}"
     return headers + "\n" + "\n".join(numbered_lines)
 
+
+tools = [
+    {
+        "type": "function",
+        "function": {
+            "name": "read_files",
+            "description": "for reading files by providing files paths",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "file path you want to read",
+                    },
+                    "start_line": {
+                        "type": "integer",
+                        "description": "start_line where from you want to start reading the file",
+                    },
+                    "end_line": {
+                        "type": "integer",
+                        "description": "end_line of file you want to stop reading",
+                    },
+                },
+                "required": ["path", "start_line", "end_line"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "bash",
+            "description": "bash function to run any command",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {
+                        "type": "string",
+                        "description": "Shell command to run, such as rg or find.",
+                    },
+                    "cwd": {
+                        "type": "string",
+                        "description": "Directory path where the command runs.",
+                    },
+                },
+                "required": ["command", "cwd"],
+                "additionalProperties": False,
+            },
+        },
+    },
+]
 
 if __name__ == "__main__":
     import os

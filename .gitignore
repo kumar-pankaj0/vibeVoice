@@ -40,7 +40,9 @@ build/
 # IDEs & Editors
 parakeet.ipynb
 .idea/
-.vscode/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 *.swp
 *.swo
 

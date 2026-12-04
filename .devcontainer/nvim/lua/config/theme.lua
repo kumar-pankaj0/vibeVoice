@@ -9,12 +9,12 @@ function M.get_mode()
     f:close()
     if content then
       content = content:gsub("%s+", "")
-      if content == "atom-monokai-dark" or content == "monokai" or content == "blue" or content == "darkblue" or content == "dark" or content == "light" then
+      if content == "vscode" or content == "atom-monokai-dark" or content == "monokai" or content == "blue" or content == "darkblue" or content == "dark" or content == "light" then
         return content
       end
     end
   end
-  return "blue"
+  return "vscode"
 end
 
 function M.set_mode(mode)
@@ -200,11 +200,34 @@ function M.apply_light()
 end
 
 -- ==============================================================================
+-- VS Code Default Dark+ Theme (Mofiqul/vscode.nvim)
+-- ==============================================================================
+function M.apply_vscode()
+  vim.o.background = "dark"
+  local ok_vs, vscode = pcall(require, "vscode")
+  if ok_vs then
+    vscode.setup({
+      style = "dark",
+      transparent = false,
+      italic_comments = true,
+    })
+  end
+  local ok = pcall(vim.cmd.colorscheme, "vscode")
+  if not ok then
+    pcall(vim.cmd.colorscheme, "github_dark_default")
+  end
+  vim.api.nvim_set_hl(0, "nCursor", { fg = "#000000", bg = "#FFD700" })
+  vim.api.nvim_set_hl(0, "iCursor", { fg = "#000000", bg = "#FF0000" })
+end
+
+-- ==============================================================================
 -- Theme Router
 -- ==============================================================================
 function M.apply(mode)
   mode = mode or M.get_mode()
-  if mode == "atom-monokai-dark" or mode == "monokai" then
+  if mode == "vscode" then
+    M.apply_vscode()
+  elseif mode == "atom-monokai-dark" or mode == "monokai" then
     M.apply_atom_monokai_dark()
   elseif mode == "blue" then
     M.apply_blue()

@@ -1,5 +1,10 @@
 return {
   {
+    "Mofiqul/vscode.nvim",
+    lazy = false,
+    priority = 1000,
+  },
+  {
     "slugbyte/lackluster.nvim",
     lazy = true,
   },
@@ -26,6 +31,10 @@ return {
       vim.api.nvim_create_user_command("ThemeMonokai", function()
         theme.set_mode("atom-monokai-dark")
       end, { desc = "Switch to Atom Monokai Dark theme" })
+
+      vim.api.nvim_create_user_command("ThemeVSCode", function()
+        theme.set_mode("vscode")
+      end, { desc = "Switch to VS Code Default Dark+ theme" })
 
       vim.api.nvim_create_user_command("ThemeBlue", function()
         theme.set_mode("blue")

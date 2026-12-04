@@ -41,8 +41,8 @@ fi
 
 # 3. Install Python LSP (ty) + linter/formatter (ruff) for completions & hover docs
 if command -v uv >/dev/null 2>&1; then
-  command -v ty >/dev/null 2>&1 || uv tool install ty
-  command -v ruff >/dev/null 2>&1 || uv tool install ruff
+  command -v ty >/dev/null 2>&1 || UV_HTTP_TIMEOUT=60 uv tool install ty || python3 -m pip install --user -q ty || true
+  command -v ruff >/dev/null 2>&1 || UV_HTTP_TIMEOUT=60 uv tool install ruff || python3 -m pip install --user -q ruff || true
 fi
 
 # 4. Sync Neovim config from repo into ~/.config/nvim

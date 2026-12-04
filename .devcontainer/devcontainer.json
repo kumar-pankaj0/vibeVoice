@@ -1,0 +1,11 @@
+{
+  "name": "vibeVoice Codespace",
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "vscodevim.vim"
+      ]
+    }
+  }
+}

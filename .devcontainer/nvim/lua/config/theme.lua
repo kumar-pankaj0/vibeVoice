@@ -14,7 +14,7 @@ function M.get_mode()
       end
     end
   end
-  return "atom-monokai-dark"
+  return "blue"
 end
 
 function M.set_mode(mode)

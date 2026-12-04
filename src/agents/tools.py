@@ -21,27 +21,34 @@ def bash(command, cwd):
         process = subprocess.run(
             command,
             stdin=subprocess.DEVNULL,
+            capture_output=True,
             shell=True,
             cwd=cwd,
             text=True,
             errors="replace",
             check=False,
-            encoding="uft-8",
+            encoding="utf-8",
             timeout=TIMEOUT,
         )
     except subprocess.TimeoutExpired as exe:
         parts = []
         for stream in (exe.stdout, exe.stderr):
             if isinstance(stream, bytes):
-                parts.append(stream.decode("uft-8", errors="replace"))
-            if stream:
+                parts.append(stream.decode("utf-8", errors="replace"))
+            elif stream:
                 parts.append(stream)
 
         msg = "\n".join(parts).strip()
         return f"returncode : exe.returncode, errors = {_truncate(msg)}"
 
     output_parts = []
-    for stream in process.stdout:
-        output_parts.append(stream.decode("utf-8", errors="replace"))
+    for stream in (process.stdout, process.stderr):
+        output_parts.append(stream)
 
     return _truncate("\n".join(output_parts).strip())
+
+
+if __name__ == "__main__":
+    import os
+
+    print(bash("ls", os.getcwd()))

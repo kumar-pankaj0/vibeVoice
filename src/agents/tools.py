@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 
 
@@ -49,9 +50,41 @@ def bash(command, cwd):
     return _truncate("\n".join(output_parts).strip())
 
 
+def search_files(query: str, path: str = ".") -> str:
+    """Search file contents with rg, or file names with find as fallback."""
+    if not query or not query.strip():
+        return "Error: empty search query"
+
+    rg_bin = shutil.which("rg")
+    cmd = (
+        [rg_bin, "-n", "--no-heading", "--color=never", query, path]
+        if rg_bin
+        else ["find", path, "-iname", f"*{query}*"]
+    )
+    try:
+        process = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+            encoding="utf-8",
+            timeout=TIMEOUT,
+        )
+    except (subprocess.TimeoutExpired, OSError) as err:
+        return f"Error searching files: {err}"
+
+    output = "\n".join(s for s in (process.stdout, process.stderr) if s).strip()
+    return _truncate(output) if output else "No matches found."
+
+
 def read_files(path: str, start_line: int, end_line: int):
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        lines = f.read().splitlines()
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError as err:
+        return f"Error reading file '{path}': {err}"
 
     total_lines = len(lines)
     if total_lines == 0:
@@ -74,6 +107,28 @@ def read_files(path: str, start_line: int, end_line: int):
 
 
 tools = [
+    {
+        "type": "function",
+        "function": {
+            "name": "search_files",
+            "description": "Search file contents (using rg) or file paths (using find) for a query string.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Text pattern or filename fragment to search for.",
+                    },
+                    "path": {
+                        "type": "string",
+                        "description": "Directory or file path to search inside (defaults to '.').",
+                    },
+                },
+                "required": ["query"],
+                "additionalProperties": False,
+            },
+        },
+    },
     {
         "type": "function",
         "function": {

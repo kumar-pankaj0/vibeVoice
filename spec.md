@@ -13,6 +13,11 @@ Turn VibeVoice into a local voice-to-action engineering agent. Target a desktop 
   - `read_files(path, start_line, end_line)`
   - `bash(command, cwd)`
 - Tests: `tests/test_agents.py` (passing).
+- Agent CLI: `src/agents/cli.py`, entry point `vibevoice-agent`.
+  - Runs one prompt without the voice path and prints every step.
+  - Safe defaults: only `search_files` and `read_files`.
+  - `--allow-bash` adds bash and asks before each command.
+  - `--max-steps` sets the limit; Ctrl+C stops early.
 - Text refiner now uses the OpenAI SDK: `src/text_refiner/providers/openai_client.py` (`run_refinement`). Router: `src/text_refiner/llm_router.py`. The router catches `OpenAIError` and falls back to the next provider.
 
 ## Mode Design (decided)
@@ -30,14 +35,13 @@ The HUD becomes a large page box that shows the whole agent run.
 - Show one state per step: running, done, error.
 - Trim long command output and mask API keys, because logs can leak secrets.
 
-## Next Task: Agent CLI Tool
-Start a separate agent CLI tool from this point. Reuse `run_agent` and the tool schemas. It must work without the voice path.
-
-Minimum:
-1. A command entry that sends one prompt and prints the full step log.
-2. The step log shows each tool call, its arguments, and its result.
-3. Keep the step limit (`max_steps`) and allow an early stop.
-4. Safe defaults: allow `search_files` and `read_files`; gate `bash` until approval exists.
+## Agent CLI (done)
+`src/agents/cli.py` is a separate entry. It works without the voice path.
+- Run: `python -m src.agents.cli "prompt"` or the installed `vibevoice-agent "prompt"`.
+- The step log shows each tool call, its arguments, and its result, then the final answer.
+- `--max-steps` keeps the step limit. Ctrl+C stops the run early.
+- Safe defaults: only `search_files` and `read_files`. `--allow-bash` adds bash and asks before each command.
+- Provider errors and a used-up step limit exit with code 1.
 
 ## Files to Change for Agent Mode
 - `src/audio/ear_runtime/runtime.py` — a second key starts agent input.

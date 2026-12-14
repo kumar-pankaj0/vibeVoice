@@ -43,7 +43,6 @@ def test_handle_connection_transcribes_audio(sample_audio_bytes):
 
     # Set the engine in brain's global state
     state.backend_info["engine"] = mock_engine
-
     conn = MockConn(sample_audio_bytes)
 
     with (
@@ -269,8 +268,8 @@ def test_brain_logs_match_pulse_format(capsys):
     captured = capsys.readouterr()
     stdout = captured.out
 
-    assert "[Brain] 🎙️  Recording started..." in stdout
-    assert "📋 Session:" in stdout
+    assert "[Brain] Recording started..." in stdout
+    assert "Session:" in stdout
     assert "Status" in stdout
     assert "DONE" in stdout
     assert "Raw Text" in stdout

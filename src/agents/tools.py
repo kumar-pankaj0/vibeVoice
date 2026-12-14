@@ -1,7 +1,6 @@
 import shutil
 import subprocess
 
-
 MAX_OUTPUT_TOKEN = 4000
 TIMEOUT = 400
 
@@ -106,7 +105,7 @@ def read_files(path: str, start_line: int, end_line: int):
     return headers + "\n" + "\n".join(numbered_lines)
 
 
-tools = [
+tools: list[dict] = [
     {
         "type": "function",
         "function": {

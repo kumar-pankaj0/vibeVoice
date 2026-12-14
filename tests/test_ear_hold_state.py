@@ -10,6 +10,7 @@ from src.streaming.session import should_split_chunk_after_silence
 
 from src.audio.ear_runtime.controller import Ear
 from src.audio.ear_runtime.devices import resolve_input_device_index, select_mic
+from src.audio.ear_runtime.recording import record_loop_tick
 from src.utils.settings import settings
 
 
@@ -174,9 +175,6 @@ def test_hud_client_sends_command_over_tcp_socket(monkeypatch):
     from src.ui.hud_client import send_hud_command
     from typing import Any
 
-    monkeypatch.setattr(settings, "hud_host", "127.0.0.1")
-    monkeypatch.setattr(settings, "hud_port", "57234")
-
     captured: dict[str, Any] = {"connected": None, "payload": None, "closed": False}
 
     class FakeSocket:
@@ -207,11 +205,11 @@ def test_hud_client_sends_command_over_tcp_socket(monkeypatch):
     with patch(
         "src.ui.hud_client.socket.create_connection", side_effect=fake_create_connection
     ):
-        assert send_hud_command("listen") is True
+        assert send_hud_command("listen", host="127.0.0.1", port=57234) is True
 
     assert captured["connected"] == ("127.0.0.1", 57234)
     assert captured["payload"] == b"listen"
-    assert captured["closed"] is False
+    assert captured["closed"] is True
 
 
 def test_hud_client_volume_sender_stops_after_recording_ends():
@@ -333,7 +331,7 @@ def test_record_loop_tick_delegates_mouse_hold_to_input_trigger():
     mock_trigger = Mock()
     mock_trigger.check_mouse_hold_threshold.return_value = False
 
-    ear._record_loop_tick(input_trigger=mock_trigger)
+    record_loop_tick(ear, input_trigger=mock_trigger)
 
     mock_trigger.check_mouse_hold_threshold.assert_called_once()
 
@@ -346,7 +344,7 @@ def test_record_loop_tick_does_not_error_without_input_trigger():
     """
     ear = Ear(pyaudio_lib=FakePyAudio())
     # Must not raise even with no trigger passed
-    ear._record_loop_tick(input_trigger=None)
+    record_loop_tick(ear, input_trigger=None)
 
 
 def test_mouse_release_finalizes_immediately_when_recording():
@@ -430,7 +428,7 @@ def test_silence_boundary_splits_chunk_while_recording_continues():
             "src.audio.ear_runtime.recording.commit_session_recording_stoped"
         ) as mock_commit,
     ):
-        ear._record_loop_tick()
+        record_loop_tick(ear)
 
     mock_send.assert_called_once()
     mock_commit.assert_not_called()
@@ -757,9 +755,9 @@ def test_start_ear_wires_input_trigger_callbacks_without_using_direct_ear_handle
     captured = {}
 
     class FakeEar:
-        def __init__(self, input_device_index=None):
+        def __init__(self, input_mic_index=None):
             self.active_mic_name = "Test Device"
-            self.input_device_index = input_device_index
+            self.input_mic_index = input_mic_index
             self._toggle_active = False
             self._brain_sock = None
             self._brain_sock_lock = threading.Lock()
@@ -842,7 +840,7 @@ def test_record_loop_tick_skips_silence_finalize_in_no_streaming_mode(monkeypatc
     ear._utterance_gate.should_finalize.return_value = True
 
     with patch.object(ear, "_stop_and_send") as mock_stop:
-        ear.record_loop()
+        record_loop_tick(ear)
 
     mock_stop.assert_not_called()
 
@@ -859,6 +857,6 @@ def test_record_loop_tick_finalizes_on_silence_in_silence_streaming_mode(monkeyp
     ear._utterance_gate.silence_elapsed.return_value = 1.2
 
     with patch.object(ear, "_stop_and_send") as mock_stop:
-        ear.record_loop()
+        record_loop_tick(ear)
 
     mock_stop.assert_called_once_with(stop_session=False)

@@ -2,6 +2,7 @@ import pytest
 import time
 from unittest.mock import MagicMock, patch
 import src.audio.ear_runtime.controller as ear
+from src.audio.ear_runtime.recording import record_loop_tick
 
 @pytest.fixture
 def mock_ear():
@@ -25,7 +26,7 @@ def test_ear_forces_1_12s_heartbeat_for_nemotron(mock_split, mock_ear):
     mock_ear._stop_and_send = MagicMock()
     
     # Run loop tick
-    mock_ear._record_loop_tick()
+    record_loop_tick(mock_ear) 
     
     # Should have called _stop_and_send because 1.2 > 1.12
     mock_ear._stop_and_send.assert_called_with(stop_session=False)
@@ -41,8 +42,8 @@ def test_ear_keeps_standard_logic_for_other_models(mock_split, mock_ear):
     mock_split.return_value.should_split_now = False
     mock_ear._stop_and_send = MagicMock()
     
-    # Run loop tick
-    mock_ear._record_loop_tick()
-    
+    #  Run loop tick
+    record_loop_tick(mock_ear) 
+                     
     # Should NOT have called _stop_and_send yet (silence logic governs it)
     mock_ear._stop_and_send.assert_not_called()

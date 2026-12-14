@@ -40,8 +40,8 @@ def test_runtime_start_wrapper_uses_real_hud_helpers(monkeypatch):
     captured = {}
 
     class FakeEar:
-        def __init__(self, input_device_index=None):
-            self.input_device_index = input_device_index
+        def __init__(self, input_mic_index=None):
+            self.input_mic_index = input_mic_index
             self.active_mic_name = "Test Device"
             self._cmd_press_time = 0.0
             self._brain_sock = None
@@ -115,8 +115,8 @@ def test_runtime_start_wrapper_uses_real_ipc_helper_in_no_streaming_mode(monkeyp
     opened_socket = object()
 
     class FakeEar:
-        def __init__(self, input_device_index=None):
-            self.input_device_index = input_device_index
+        def __init__(self, input_mic_index=None):
+            self.input_mic_index = input_mic_index
             self.active_mic_name = "Test Device"
             self._cmd_press_time = 0.0
             self._brain_sock = None

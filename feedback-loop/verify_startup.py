@@ -4,9 +4,21 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 import time
 import socket
-from src.utils.socket_utils import create_socket
 import signal
 import subprocess
+
+
+def create_socket(
+    family: int,
+    socket_type: int,
+    address: tuple[str, int] | str,
+    timeout_seconds: float,
+) -> socket.socket:
+    """Create, set timeout on, and connect a socket."""
+    sock = socket.socket(family, socket_type)
+    sock.settimeout(timeout_seconds)
+    sock.connect(address)
+    return sock
 
 # Global variable to hold the main application process
 main_app_process = None

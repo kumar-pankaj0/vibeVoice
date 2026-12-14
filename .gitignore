@@ -11,6 +11,7 @@ ENV/
 .env
 .env.local
 
+tags 
 EALUATION_LOG.md
 # Logs
 *.log

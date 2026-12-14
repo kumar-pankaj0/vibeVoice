@@ -10,7 +10,7 @@ import time
 
 from PySide6.QtCore import QObject, QRectF, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QTextEdit, QWidget
 from src.utils.settings import settings
 
 # Global activation policy setup for macOS
@@ -86,6 +86,13 @@ class RoundedRectangularIndicatorWidget(QWidget):
 
         self.setFixedSize(INDICATOR_WIDTH, INDICATOR_HEIGHT)
 
+        self.log_box = QTextEdit(self)
+        self.log_box.setReadOnly(True)
+        self.log_box.setMaximumBlockCount(400)
+        self.log_box.setFixedSize(560, 360)
+        self.log_box.move(0, 0)
+        self.log_box.hide()
+
         # Platform Specific Hardening
         self._apply_platform_specific_hardening()
 
@@ -108,6 +115,17 @@ class RoundedRectangularIndicatorWidget(QWidget):
         # Colors (Solid Black with White Outline)
         self._border_color = QColor(255, 255, 255, 20)
         self._background_color = QColor(0, 0, 0, 255)
+
+    def append_log_line(self, line: str) -> None:
+        """Open the log box and append one agent step line."""
+        if self.log_box.isHidden():
+            self.setWindowFlags(
+                Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint | Qt.Tool
+            )
+            self.setFixedSize(560, 360)
+            self.log_box.show()
+            self.show()
+        self.log_box.append(line)
 
     def _apply_platform_specific_hardening(self):
         """Apply OS-level settings to keep the indicator non-intrusive."""
@@ -426,8 +444,13 @@ class OscillatingInterfaceController:
     @Slot(str, float)
     def on_interface_command(self, command: str, amplitude: float = 1.0):
         """Handles incoming commands to change the indicator's behavior."""
+        if command.startswith("agentlog::"):
+            # Check raw command first: lowercasing would destroy log case.
+            self.widget.append_log_line(command[len("agentlog::"):].strip())
+            self.widget.update_interface_state(STATE_PROCESSING)
+            return
         cmd = command.lower()
-        if cmd == "listen":
+        if cmd in ["listen", "listen_agent"]:
             self.widget.update_interface_state(STATE_LISTENING, amplitude)
             self._set_animation_speed(16)  # 60 FPS for smooth waveform
         elif cmd in ["think", "process"]:

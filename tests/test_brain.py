@@ -48,7 +48,9 @@ def test_handle_connection_transcribes_audio(sample_audio_bytes):
 
     with (
         patch.object(brain, "send_hud") as mock_hud,
-        patch.object(brain, "refine_text_with_fallbacks", return_value="hello world cleaned") as mock_groq,
+        patch.object(
+            brain, "refine_text", return_value="hello world cleaned"
+        ) as mock_groq,
         patch.object(brain, "paste_instantly") as mock_paste,
     ):
         brain.handle_connection(conn)
@@ -80,7 +82,9 @@ def test_handle_connection_no_streaming_buffers_raw_audio_until_socket_close(
 
     with (
         patch.object(brain, "send_hud"),
-        patch.object(brain, "refine_text_with_fallbacks", return_value="hello world cleaned") as mock_groq,
+        patch.object(
+            brain, "refine_text", return_value="hello world cleaned"
+        ) as mock_groq,
         patch.object(brain, "paste_instantly") as mock_paste,
     ):
         brain.handle_connection(conn)
@@ -124,13 +128,17 @@ def test_handle_connection_skips_too_short_audio():
     short_audio = b"\x00\x00" * 1600
     conn = MockConn(short_audio)
 
-    with patch.object(brain, "send_hud"), patch.object(brain, "paste_instantly") as mock_paste:
+    with (
+        patch.object(brain, "send_hud"),
+        patch.object(brain, "paste_instantly") as mock_paste,
+    ):
         brain.handle_connection(conn)
 
     mock_engine.transcribe_chunk.assert_not_called()
     mock_paste.assert_not_called()
 
-def test_handle_streaming_audio_chunk_dedupes_against_last_chunk_text():
+
+def test_transcribe_stream_chunk_dedupes_against_last_chunk_text():
     """
     Verify that for a STATELESS engine, two sequential audio chunks are deduplicated.
     The second chunk's text should have the repeated prefix from chunk 1 removed.
@@ -152,8 +160,8 @@ def test_handle_streaming_audio_chunk_dedupes_against_last_chunk_text():
     session_id = "session123"
     audio_bytes = b"\x00\x10" * 32000
 
-    brain.handle_streaming_audio_chunk(session_id, 0, 0, audio_bytes)
-    brain.handle_streaming_audio_chunk(session_id, 0, 1, audio_bytes)
+    brain._transcribe_stream_chunk(session_id, 0, 0, audio_bytes)
+    brain._transcribe_stream_chunk(session_id, 0, 1, audio_bytes)
 
     session = state.session_store[session_id]
     assert (
@@ -166,7 +174,7 @@ def test_handle_streaming_audio_chunk_dedupes_against_last_chunk_text():
 def test_finalize_session_pastes_stitched_text_directly():
     """
     Verify that after all chunks arrive and the session is closed,
-    _finalize_recording_if_ready stitches the parts, cleans them using Groq, and calls paste_instantly.
+    finish_recording  stitches the parts, cleans them using Groq, and calls paste_instantly.
     """
     session_id = "session123"
     mock_engine = MagicMock()
@@ -186,10 +194,12 @@ def test_finalize_session_pastes_stitched_text_directly():
         patch("src.backend.brain.log.info") as mock_log,
         patch.object(brain, "_show_summary_table") as mock_summary_table,
         patch.object(brain, "send_hud"),
-        patch.object(brain, "refine_text_with_fallbacks", return_value="hello world cleaned") as mock_groq,
+        patch.object(
+            brain, "refine_text", return_value="hello world cleaned"
+        ) as mock_groq,
         patch.object(brain, "paste_instantly") as mock_paste,
     ):
-        brain._finalize_recording_if_ready(session_id, 0)
+        brain.finish_recording(session_id, 0)
     mock_groq.assert_called_once_with("hello world")
     mock_summary_table.assert_called_once()
     summary_args = mock_summary_table.call_args.args
@@ -201,7 +211,9 @@ def test_finalize_session_pastes_stitched_text_directly():
     )
     assert isinstance(summary_args[4], float)
     mock_paste.assert_called_once_with("hello world cleaned ")
-    assert not any("[Brain] 🏁" in call.args[0] for call in mock_log.call_args_list if call.args)
+    assert not any(
+        "[Brain]" in call.args[0] for call in mock_log.call_args_list if call.args
+    )
 
 
 def test_handle_session_event_writes_telemetry_file(tmp_path, monkeypatch):
@@ -209,6 +221,7 @@ def test_handle_session_event_writes_telemetry_file(tmp_path, monkeypatch):
     Verify that a CMD_SESSION_EVENT triggers writing a telemetry JSON file to disk.
     """
     import src.backend.data_record.telemetry as telemetry
+
     # These constants were moved to settings — patch the settings object
     monkeypatch.setattr(telemetry.settings, "streaming_telemetry_enabled", True)
     monkeypatch.setattr(telemetry.settings, "streaming_telemetry_dir", tmp_path)
@@ -243,15 +256,15 @@ def test_brain_logs_match_pulse_format(capsys):
     # Setup session
     session_id = "pulse_test_session"
     state.backend_info["engine"] = mock_engine
-    
+
     # 1. Send first chunk (non-silent)
-    brain.handle_streaming_audio_chunk(session_id, 0, 0, b"\x01\x10" * 1600)
+    brain._transcribe_stream_chunk(session_id, 0, 0, b"\x01\x10" * 1600)
     # 2. Commit session (needed for finalization)
     session = brain._get_or_create_session(session_id)
     rec = session.get_or_create_recording(0)
     rec.closed = True
     # 3. Finalize
-    brain._finalize_recording_if_ready(session_id, 0)
+    brain.finish_recording(session_id, 0)
 
     captured = capsys.readouterr()
     stdout = captured.out

@@ -4,6 +4,7 @@ This file helps manage our secret API keys.
 It can check if a key exists, ask the user for a new one,
 and save it to the .env file automatically.
 """
+
 import os
 import sys
 from rich.console import Console
@@ -12,12 +13,14 @@ from rich.prompt import Prompt
 # Initialize the Rich console for beautiful terminal output
 console = Console()
 
+
 def is_interactive() -> bool:
     """
     Checks if the current process is running in an interactive terminal.
     Verifies both stdout (output) and stdin (input) are connected to a TTY.
     """
     return console.is_terminal and sys.stdin.isatty()
+
 
 def save_to_env(key: str, value: str) -> None:
     """
@@ -55,7 +58,8 @@ def save_to_env(key: str, value: str) -> None:
     # Update current process environment
     os.environ[key] = value.strip()
 
-def check_and_ask_for_api_key(provider_name: str, env_var_name: str) -> None:
+
+def check_api(provider_name: str, env_var_name: str) -> None:
     """
     Checks if an API key exists. If missing and interactive, prompts user to enter it.
     """
@@ -69,16 +73,24 @@ def check_and_ask_for_api_key(provider_name: str, env_var_name: str) -> None:
 
     # Key is missing — check if we can prompt the user.
     if not is_interactive():
-        console.print(f"[bold red]❌ API key missing for {provider_name} and no terminal detected to ask.[/bold red]")
+        console.print(
+            f"[bold red]❌ API key missing for {provider_name} and no terminal detected to ask.[/bold red]"
+        )
         return
 
-    console.print(f"\n[bold yellow]⚠️  API key missing for {provider_name}.[/bold yellow]")
+    console.print(
+        f"\n[bold yellow]⚠️  API key missing for {provider_name}.[/bold yellow]"
+    )
     console.print(f"You can get your key from the {provider_name} dashboard.\n")
 
     try:
-        user_key = Prompt.ask(f"Please paste your [bold cyan]{provider_name} API Key[/bold cyan]")
+        user_key = Prompt.ask(
+            f"Please paste your [bold cyan]{provider_name} API Key[/bold cyan]"
+        )
         if user_key:
             save_to_env(env_var_name, user_key)
-            console.print(f"[bold green]✅ Successfully saved {provider_name} API key![/bold green]\n")
+            console.print(
+                f"[bold green]✅ Successfully saved {provider_name} API key![/bold green]\n"
+            )
     except EOFError:
         return

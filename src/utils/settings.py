@@ -33,7 +33,6 @@ class VibeVoiceSettings(BaseSettings):
     vibevoice_provider_index: int = 0
     """Index into the PROVIDERS list in llm_router.py (0=Groq, 1=Cerebras)."""
 
-
     # ── Speech Models ─────────────────────────────────────────────────────
     available_stt_models: list[str] = Field(
         default_factory=lambda: [
@@ -108,6 +107,8 @@ class VibeVoiceSettings(BaseSettings):
     ansi_blue: str = "\033[94m"
     ansi_reset: str = "\033[0m"
     right_cmd_vk: int = 54
+    # agent hotkey to toggle agent mode.
+    agent_hotkey: str = "alt_r"
     nemotron_model: str = "nemotron-streaming-0.6b"
     hud_indicator_width: int = 100
     hud_indicator_height: int = 26
@@ -124,12 +125,12 @@ class VibeVoiceSettings(BaseSettings):
         return self.recording_mode.strip().lower()
 
     @property
-    def is_no_streaming_mode(self) -> bool:
+    def is_no_streaming(self) -> bool:
         """Return `True` when audio should be sent as one full recording."""
         return self.normalized_recording_mode == self.no_streaming_mode
 
     @property
-    def is_silence_streaming_mode(self) -> bool:
+    def is_silence_streaming(self) -> bool:
         """Return `True` when audio should be split on silence."""
         return self.normalized_recording_mode == self.silence_streaming_mode
 
@@ -137,7 +138,7 @@ class VibeVoiceSettings(BaseSettings):
     def active_stt_models(self) -> list[str]:
         """Return the STT models valid for the current recording mode."""
         models = list(self.available_stt_models)
-        if self.is_silence_streaming_mode:
+        if self.is_silence_streaming:
             models.append(self.nemotron_model)
         return models
 

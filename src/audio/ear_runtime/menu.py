@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import select
+import socket
 import sys
 import termios
 import threading
@@ -13,7 +14,7 @@ import tty
 import numpy as np
 
 from src import log
-from src.ipc.client import send_message_to_brain
+from src.ipc.client import brain_socket
 from src.ipc.protocol_message_formats import format_switch_model_message
 from src.utils.settings import settings
 
@@ -25,9 +26,14 @@ def send_switch_command(model_name, ear_instance=None):
     if ear_instance:
         ear_instance.current_model = model_name
 
-    sent = send_message_to_brain(
-        format_switch_model_message(model_name),
-    )
+    sent = False
+    try:
+        with brain_socket() as sock:
+            sock.sendall(format_switch_model_message(model_name))
+            sock.shutdown(socket.SHUT_WR)
+        sent = True
+    except OSError as error:
+        log.error(f"Error sending switch command: {error}")
     if not sent:
         log.info("\n❌ Failed to send switch command\n")
 
@@ -44,9 +50,11 @@ def run_self_test(sample_rate: int = settings.rate):
         int(sample_rate * duration_seconds),
         endpoint=False,
     )
-    audio_data = (np.sin(2 * np.pi * frequency_hz * time_axis) * 32767).astype(
-        np.int16
-    ).tobytes()
+    audio_data = (
+        (np.sin(2 * np.pi * frequency_hz * time_axis) * 32767)
+        .astype(np.int16)
+        .tobytes()
+    )
 
     max_retries = 3
     retry_delay_seconds = 1
@@ -59,11 +67,21 @@ def run_self_test(sample_rate: int = settings.rate):
                 )
                 time.sleep(retry_delay_seconds)
                 continue
-            log.info(f"\r❌ Self-test failed: Socket not found at {settings.socket_path}\n")
+            log.info(
+                f"\r❌ Self-test failed: Socket not found at {settings.socket_path}\n"
+            )
             log.info("   Is Brain running? Check this terminal for Brain output.\n")
             return
 
-        if send_message_to_brain(audio_data):
+        sent = False
+        try:
+            with brain_socket() as sock:
+                sock.sendall(audio_data)
+                sock.shutdown(socket.SHUT_WR)
+            sent = True
+        except OSError as error:
+            log.error(f"Error sending self-test audio: {error}")
+        if sent:
             log.info("\r✅ Self-test audio sent to Brain\n")
             return
 
@@ -75,7 +93,9 @@ def run_self_test(sample_rate: int = settings.rate):
             time.sleep(retry_delay_seconds)
         else:
             log.info("\r❌ Self-test failed: Brain not accepting connections\n")
-            log.info("   Brain might be loading model. Check this terminal for Brain output.\n")
+            log.info(
+                "   Brain might be loading model. Check this terminal for Brain output.\n"
+            )
 
 
 class TerminalMenu(threading.Thread):
@@ -87,12 +107,19 @@ class TerminalMenu(threading.Thread):
         self.fd = sys.stdin.fileno()
         self.ear = ear_instance
 
+    # Thread call run method interally when thread.start() is run.
     def run(self):
+        # tty means live terminal, isatty() say. ` is stdin ( input ) comes
+        # from ative opened live terminal` True for yes, False for no its coming for background job.
         if not sys.stdin.isatty():
             return
 
         old_settings = termios.tcgetattr(self.fd)
         try:
+            # instand of waiting for `Enter` key that normally happen in terminals
+            # cbreak switch to a mode, which send signal ( key presing ) immidately to stdint
+            # then select.select wait for 0.1s if input comes in stdint then rest of logic run
+            # otherwise its continue ,"\x03" stand for Ctrl + C cmd ( termination )
             tty.setcbreak(self.fd)
             while not self._stop.is_set():
                 if select.select([sys.stdin], [], [], 0.1)[0]:

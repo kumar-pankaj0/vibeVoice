@@ -21,11 +21,7 @@ from src.audio.ear_runtime.analysis import (
     get_rms as runtime_get_rms,
 )
 from src.audio.ear_runtime.system_audio import play_start_sound
-from src.ipc.client import (
-    close_raw_audio_stream_to_brain,
-    send_message_to_brain,
-    send_raw_audio_stream_chunk_or_close,
-)
+from src.ipc.client import brain_socket, send_chunk
 from src.ipc.protocol_message_formats import (
     format_audio_chunk_message,
     format_session_commit_message,
@@ -43,8 +39,12 @@ def begin_recording_session(ear) -> None:
     send_session_event_to_telemetry_brain(
         ear,
         "session_started",
-        {"recording_mode": settings.recording_mode},
+        {
+            "recording_mode": settings.recording_mode,
+            "input_mode": getattr(ear, "input_mode", "dictation"),
+        },
     )
+    return ear
 
 
 def send_session_event_to_telemetry_brain(
@@ -65,13 +65,18 @@ def send_session_event_to_telemetry_brain(
         ear._capture_session.current_recording_index,
         payload,
     )
-    sent = send_message_to_brain(
-        message_bytes,
-        timeout_seconds=5.0,
-        socket_factory=socket.socket,
-    )
+    sent = False
+    try:
+        with brain_socket(5.0) as sock:
+            sock.sendall(message_bytes)
+            sock.shutdown(socket.SHUT_WR)
+        sent = True
+    except OSError as error:
+        log.error(f"Error sending message to brain: {error}")
     if not sent:
-        log.info(f"[Ear] ❌ Failed to send telemetry event '{event_type}' to telemetry brain")
+        log.info(
+            f"[Ear] ❌ Failed to send telemetry event '{event_type}' to telemetry brain"
+        )
     return sent
 
 
@@ -90,11 +95,14 @@ def send_audio_chunk_to_brain(ear, utterance_bytes: bytes) -> bool:
         sequence_number,
         utterance_bytes,
     )
-    sent = send_message_to_brain(
-        message_bytes,
-        timeout_seconds=5.0,
-        socket_factory=socket.socket,
-    )
+    sent = False
+    try:
+        with brain_socket(5.0) as sock:
+            sock.sendall(message_bytes)
+            sock.shutdown(socket.SHUT_WR)
+        sent = True
+    except OSError as error:
+        log.error(f"Error sending message to brain: {error}")
     if sent:
         send_session_event_to_telemetry_brain(
             ear,
@@ -120,11 +128,14 @@ def commit_session_recording_stoped(ear) -> bool:
         ear._capture_session.current_session_id,
         ear._capture_session.current_recording_index,
     )
-    sent = send_message_to_brain(
-        message_bytes,
-        timeout_seconds=5.0,
-        socket_factory=socket.socket,
-    )
+    sent = False
+    try:
+        with brain_socket(5.0) as sock:
+            sock.sendall(message_bytes)
+            sock.shutdown(socket.SHUT_WR)
+        sent = True
+    except OSError as error:
+        log.error(f"Error sending message to brain: {error}")
     if sent:
         log.info(
             "✅ Session recording stop committed",
@@ -143,7 +154,7 @@ def reset_chunk_tracking(ear) -> None:
 
     ear._chunk_speech_logged = False
     ear._silence_pending_logged = False
-    ear._vad_no_speech_warned = False
+    return ear
 
 
 def flush_current_chunk(ear, *, stop_session: bool) -> bool:
@@ -185,7 +196,7 @@ def flush_current_chunk(ear, *, stop_session: bool) -> bool:
         log.info(
             f"\r\n⏹️  Streamed {duration_seconds:.1f}s ({total_frames} chunks) — Brain transcribing...\n"
         )
-        start_hud_command_thread("process", socket_factory=socket.socket)
+        start_hud_command_thread("process")
     else:
         log.info(
             f"\r[Ear] ✂️  Silence boundary hit ({silence_elapsed_seconds:.2f}s) — sending chunk "
@@ -201,7 +212,9 @@ def flush_current_chunk(ear, *, stop_session: bool) -> bool:
                 "chunk_index": ear._capture_session.current_chunk_sequence_number - 1,
                 "chunk_age_seconds": round(chunk_age_seconds, 2),
                 "silence_elapsed_seconds": round(silence_elapsed_seconds, 2),
-                "split_reason": "silence_threshold_hit" if not stop_session else "session_stop",
+                "split_reason": "silence_threshold_hit"
+                if not stop_session
+                else "session_stop",
                 "overlap_seconds_added": round(overlap_seconds_added, 4),
                 "audio_bytes": len(overlapped_utterance_bytes),
             },
@@ -231,15 +244,13 @@ def stop_no_streaming(ear) -> None:
     log.info(
         f"\r\n⏹️  Streamed {duration_seconds:.1f}s ({total_frames} chunks) — Brain transcribing...\n"
     )
-    start_hud_command_thread("process", socket_factory=socket.socket)
+    # recording is stoped so sending cmd to hud to shwo processing animation
+    start_hud_command_thread("process")
     with ear._brain_sock_lock:
-        raw_stream_socket = ear._brain_sock
+        brain_sock = ear._brain_sock
         ear._brain_sock = None
-    threading.Thread(
-        target=close_raw_audio_stream_to_brain,
-        args=(raw_stream_socket,),
-        daemon=True,
-    ).start()
+        brain_sock.shutdown(socket.SHUT_WR)
+        brain_sock.close()
     close_mic_stream(ear)
 
 
@@ -279,8 +290,8 @@ def close_mic_stream(ear) -> None:
     ear.stream = None
 
 
-def start_recording_state(ear, *, from_hold: bool) -> None:
-    """Reset Ear state for a fresh recording."""
+def reset_state(ear, *, from_hold: bool) -> None:
+    """Reset Ear recording  state for a fresh recording."""
 
     del from_hold
     play_start_sound()
@@ -290,13 +301,15 @@ def start_recording_state(ear, *, from_hold: bool) -> None:
         ear.is_recording = True
         ear.last_rms = 0.0
         ear._total_frames = 0
-        reset_chunk_tracking(ear)
+        ear = reset_chunk_tracking(ear)
         ear._recording_level_log_time = 0.0
 
     ear._capture_session.clear_overlap_tail()
-    if settings.is_silence_streaming_mode:
+    if settings.is_silence_streaming:
         ear._utterance_gate.reset()
-        begin_recording_session(ear)
+        ear = begin_recording_session(ear)
+
+    return ear
 
 
 def process_audio_callback(ear, in_data, frame_count, time_info, status):
@@ -317,9 +330,9 @@ def process_audio_callback(ear, in_data, frame_count, time_info, status):
             sample_rate=settings.rate,
         )
 
-        if settings.is_no_streaming_mode:
+        if settings.is_no_streaming:
             with ear._brain_sock_lock:
-                ear._brain_sock = send_raw_audio_stream_chunk_or_close(
+                ear._brain_sock = send_chunk(
                     ear._brain_sock,
                     boosted_chunk_bytes,
                 )
@@ -378,18 +391,23 @@ def record_loop_tick(ear, input_trigger=None) -> None:
         return
 
     now_seconds = time.time()
-    if now_seconds - ear._recording_level_log_time >= settings.recording_level_log_interval:
+    if (
+        now_seconds - ear._recording_level_log_time
+        >= settings.recording_level_log_interval
+    ):
         meter_width = 30
         level = min(int(rms * 300), meter_width)
         meter = "█" * level + "░" * (meter_width - level)
         ear._recording_level_log_time = now_seconds
         print(f"\r  Voice Level: [{meter}] ", end="", flush=True)
 
-    if not settings.is_silence_streaming_mode:
+    if not settings.is_silence_streaming:
         return
 
     if "nemotron" in ear.current_model.lower():
-        time_since_last_chunk = ear._capture_session.current_chunk_age_seconds(now_seconds)
+        time_since_last_chunk = ear._capture_session.current_chunk_age_seconds(
+            now_seconds
+        )
         if time_since_last_chunk >= 1.12:
             ear._stop_and_send(stop_session=False)
         return
@@ -410,7 +428,9 @@ def record_loop_tick(ear, input_trigger=None) -> None:
         minimum_chunk_age_before_silence_split_seconds=(
             settings.minimum_chunk_age_before_silence_split_seconds
         ),
-        utterance_gate_should_finalize_now=ear._utterance_gate.should_finalize(now_seconds),
+        utterance_gate_should_finalize_now=ear._utterance_gate.should_finalize(
+            now_seconds
+        ),
         silence_duration_seconds=silence_elapsed_seconds,
     )
     if split_decision.should_split_now:

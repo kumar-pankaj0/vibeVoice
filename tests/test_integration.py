@@ -41,7 +41,7 @@ def test_socket_communication(sample_audio_bytes):
     commit = b"CMD_SESSION_COMMIT:session123:0"
 
     with patch.object(brain, "keyboard", MagicMock()), \
-         patch.object(brain, "refine_text_with_fallbacks", return_value="integrated test result cleaned"), \
+         patch.object(brain, "refine_text", return_value="integrated test result cleaned"), \
          patch.object(brain, "paste_instantly") as mock_paste, \
          patch.object(brain, "send_hud") as mock_hud:
 

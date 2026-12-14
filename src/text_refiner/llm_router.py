@@ -1,16 +1,15 @@
 # src/text_refiner/llm_router.py
 """
 This file is the main door to all AI text cleaners.
-It holds one internet connection open to save time.
 It tries different AI companies in order so we never fail.
 """
+
 import os
 import threading
-import httpx
-from src.text_refiner.providers.generic_openai_provider import call_openai_compatible_api
-
+from openai import OpenAIError
+from src.text_refiner.providers.openai_client import run_refinement
 from src import log
-from src.utils.env_manager import check_and_ask_for_api_key
+from src.utils.env_manager import check_api
 
 # 1. Configuration for our Providers
 # Fallback order: Groq → Cerebras.
@@ -22,7 +21,7 @@ PROVIDERS = [
         "url": "https://api.groq.com/openai/v1/chat/completions",
         "model": "llama-3.3-70b-versatile",
         "description": "Fastest Performance",
-        "feature": "Ultra-low latency"
+        "feature": "Ultra-low latency",
     },
     {
         "name": "Cerebras",
@@ -30,7 +29,7 @@ PROVIDERS = [
         "url": "https://api.cerebras.ai/v1/chat/completions",
         "model": "llama3.1-8b",
         "description": "Fast Backup",
-        "feature": "Llama 3.1 8B on Cerebras hardware"
+        "feature": "Llama 3.1 8B on Cerebras hardware",
     },
 ]
 
@@ -39,9 +38,7 @@ PROVIDERS = [
 current_provider_index = 0
 # Lock to protect current_provider_index from concurrent read/modify/write races.
 _provider_lock = threading.Lock()
-# 3. We make one internet client for the whole app.
-# We use a 4.0s timeout to ensure we stay under the 5.0s user limit.
-global_http_client = httpx.Client(timeout=4.0)
+
 
 def set_primary_provider(index: int) -> None:
     """
@@ -56,7 +53,8 @@ def set_primary_provider(index: int) -> None:
             current_provider_index = index
         log.info(f"LLM Router: Primary provider set to {PROVIDERS[index]['name']}")
 
-def refine_text_with_fallbacks(raw_text: str) -> str:
+
+def refine_text(raw_text: str) -> str:
     """
     Clean the text using the current leader provider.
     If the leader is slow or broken, we return raw text INSTANTLY
@@ -70,37 +68,28 @@ def refine_text_with_fallbacks(raw_text: str) -> str:
     """
     global current_provider_index
 
-    # 1. Do not do work if the text is empty
     if not raw_text or not raw_text.strip():
         return raw_text
 
-    # 2. Get the current provider info (read index under lock for thread safety)
     with _provider_lock:
         provider = PROVIDERS[current_provider_index]
     provider_name = provider["name"]
     provider_env_var = provider["env_var"]
 
-    # 3. Try to clean the text
     try:
-        # Guarantee that we have an API key before calling.
-        # check_and_ask_for_api_key ensures the key is present in os.environ.
-        check_and_ask_for_api_key(provider_name, provider_env_var)
-
-        log.info(f"LLM Router: Using {provider_name} for cleanup.")
-
-        # We read directly from os.environ to ensure we get the latest key
-        # if it was added during runtime.
+        # check_api ensures the key is present in os.environ.
+        check_api(provider_name, provider_env_var)
         api_key = os.environ.get(provider_env_var, "")
+        log.info(f"LLM Router: Using {provider_name} for text refine-ment.")
 
-        return call_openai_compatible_api(
-            client=global_http_client,
+        return run_refinement(
             api_key=api_key,
-            url=provider["url"],
+            base_url=provider["url"].removesuffix("/chat/completions"),
             model=provider["model"],
-            raw_text=raw_text
+            raw_text=raw_text,
         )
-    except (httpx.HTTPStatusError, httpx.ConnectError, httpx.TimeoutException, ValueError) as error:
-        # 4. If it fails (timeout, network, or key), we rotate to the next provider
+    except (OpenAIError, ValueError) as error:
+        # If it fails (timeout, network, or key), we rotate to the next provider
         with _provider_lock:
             current_provider_index = (current_provider_index + 1) % len(PROVIDERS)
             next_provider = PROVIDERS[current_provider_index]["name"]
@@ -109,6 +98,5 @@ def refine_text_with_fallbacks(raw_text: str) -> str:
             f"LLM Router: {provider_name} failed. "
             f"Rotating to {next_provider}. Error: {error}"
         )
-
-        # 5. Return raw text immediately so the user gets their text without delay
+        # return raw_text witout refine-ment ( speed reason )
         return raw_text

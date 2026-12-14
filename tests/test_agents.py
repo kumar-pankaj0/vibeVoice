@@ -85,7 +85,7 @@ def test_execute_tool_valid_unknown_and_bad_json(tmp_path):
 
 
 @patch("src.agents.agents.OpenAI")
-@patch("src.agents.agents.check_and_ask_for_api_key")
+@patch("src.agents.agents.check_api")
 @patch("src.agents.agents.os.getenv", return_value="fake-key")
 def test_run_agent_tool_call_and_provider_fallback(
     mock_getenv, mock_check_key, mock_openai_cls, tmp_path

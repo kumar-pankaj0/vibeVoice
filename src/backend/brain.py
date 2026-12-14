@@ -38,18 +38,39 @@ from src.backend.state import (
 )
 from src.text_refiner.llm_router import (
     PROVIDERS,
-    refine_text_with_fallbacks,
+    refine_text,
     set_primary_provider,
 )
 from src.utils.bootstrap import fix_macos_library_paths
 from src.utils.settings import settings
+from src.agents.agents import run_agent
 
 _finish_sound = None
+# lock for input mode ( agent , dictation)
+# so two terminals never change the same
+# variable for two diff modes, dictation is default
+mode_lock = threading.Lock()
+mode = "dictation"
+
+
+def call_agent(text: str, execution_mode: str):
+    "call agent and update on hud"
+    send_hud("agentlog::Agent running")
+
+    def log_to_hud(line: str) -> None:
+        send_hud("agentlog::" + line[:900])
+
+    answer = run_agent(text, log_hud=log_to_hud)
+    send_hud("agentlog::Answer: " + answer[:900])
+    _play_finish_sound(mode=execution_mode)
+    send_hud("done")
+
 
 def _load_finish_sound():
     global _finish_sound
     try:
         from pathlib import Path
+
         sound_path = str(
             Path(__file__).parent.parent.parent / "sound_effect" / "finished.mp3"
         )
@@ -57,6 +78,7 @@ def _load_finish_sound():
         if platform.system() == "Darwin":
             try:
                 from AppKit import NSSound
+
                 _finish_sound = NSSound.alloc().initWithContentsOfFile_byReference_(
                     sound_path,
                     True,
@@ -69,6 +91,7 @@ def _load_finish_sound():
             try:
                 from PySide6.QtMultimedia import QSoundEffect
                 from PySide6.QtCore import QUrl
+
                 _finish_sound = QSoundEffect()
                 _finish_sound.setSource(QUrl.fromLocalFile(sound_path))
                 _finish_sound.setVolume(1.0)
@@ -77,9 +100,11 @@ def _load_finish_sound():
     except (OSError, RuntimeError) as e:
         log.info("[Brain] Failed to load finish sound: %s", e)
 
+
 _load_finish_sound()
 
-def _play_finish_sound():
+
+def _play_finish_sound(mode: str = "dictation"):
     """Play the session-finished sound effect when available."""
     if not _finish_sound:
         return
@@ -95,6 +120,7 @@ def _play_finish_sound():
     except RuntimeError as e:
         log.warning("[Brain] Failed to play finished sound: %s", e)
 
+
 try:
     from pynput.keyboard import Controller
 except ImportError:  # pragma: no cover
@@ -109,6 +135,7 @@ except ImportError:  # pragma: no cover
 
 keyboard = Controller()
 
+
 def load_transcription_engine(model_name="parakeet-tdt-0.6b-v3"):
     """
     Loads the requested AI model into memory wrapped in our clean TranscriptionEngine interface.
@@ -117,9 +144,11 @@ def load_transcription_engine(model_name="parakeet-tdt-0.6b-v3"):
 
     if "nemotron" in model_name.lower():
         from src.engines.nemotron import NemotronEngine
+
         return NemotronEngine()
 
     from src.engines.parakeet import ParakeetEngine
+
     return ParakeetEngine(model_name)
 
 
@@ -151,7 +180,10 @@ def _get_or_create_session(session_id: str) -> SessionState:
     """
     with session_store_lock:
         if session := session_store.get(session_id):
-            if settings.streaming_telemetry_enabled and session.telemetry_recorder is None:
+            if (
+                settings.streaming_telemetry_enabled
+                and session.telemetry_recorder is None
+            ):
                 session.telemetry_recorder = StreamingSessionTelemetryRecorder(
                     session_id=session_id,
                     output_dir=settings.streaming_telemetry_dir,
@@ -170,9 +202,7 @@ def _get_or_create_session(session_id: str) -> SessionState:
                 summary_seed=_telemetry_seed(),
             )
 
-        session = SessionState(
-            engine=engine, telemetry_recorder=telemetry_recorder
-        )
+        session = SessionState(engine=engine, telemetry_recorder=telemetry_recorder)
         session_store[session_id] = session
         return session
 
@@ -204,12 +234,14 @@ def _show_summary_table(
             f"Total: {(stt_timing + refiner_timing):.2f}s"
         ),
     )
-    table.add_row("Stats", f"Before: {len(raw_text)} chars | After: {len(cleaned_text)} chars")
+    table.add_row(
+        "Stats", f"Before: {len(raw_text)} chars | After: {len(cleaned_text)} chars"
+    )
 
     Console().print("\n", table, "\n")
 
 
-def _finalize_recording_if_ready(session_id: str, rec_idx: int) -> None:
+def finish_recording(session_id: str, rec_idx: int) -> None:
     """
     Stitches all chunks for ONE button press and pastes the final text if ready.
     A recording is ready to finalize when:
@@ -235,11 +267,25 @@ def _finalize_recording_if_ready(session_id: str, rec_idx: int) -> None:
 
     if text:
         stt_time = rec.stt_time
-
         send_hud("process")
 
+        # --- Agent Mode -------------------------------------------------------------
+        # No refine-ment before Agent call.
+        raw_mode = getattr(rec, "mode", "dictation")
+        if raw_mode == "agent":
+            threading.Thread(
+                target=call_agent, args=(text, raw_mode), daemon=True
+            ).start()
+            _update_session_telemetry_summary(
+                session_id, {"final_text": text, "input_mode": "agent"}
+            )
+            with session.lock:
+                session.engine.clear_internal_memory()
+            return
+
+        # ---
         t_refine_start = time.perf_counter()
-        cleaned_text = refine_text_with_fallbacks(text)
+        cleaned_text = refine_text(text)
         refine_time = time.perf_counter() - t_refine_start
 
         _update_session_telemetry_summary(
@@ -272,11 +318,11 @@ def _finalize_recording_if_ready(session_id: str, rec_idx: int) -> None:
 
 
 def _finalize_session_if_ready(session_id: str) -> None:
-    """Deprecated: finalizes recording index 0 only. Use _finalize_recording_if_ready."""
-    _finalize_recording_if_ready(session_id, 0)
+    """Deprecated: finalizes recording index 0 only. Use finish_recording."""
+    finish_recording(session_id, 0)
 
 
-def handle_streaming_audio_chunk(
+def _transcribe_stream_chunk(
     session_id: str, rec_idx: int, seq: int, audio_bytes: bytes
 ) -> None:
     """
@@ -290,7 +336,7 @@ def handle_streaming_audio_chunk(
         rec.received_count += 1
 
         if seq == 0 and rec.received_count == 1:
-            log.info("[Brain] 🎙️  Recording started...")
+            log.info("[Brain] Recording started...")
 
     elapsed = 0.0
     audio_int16 = np.frombuffer(
@@ -306,27 +352,26 @@ def handle_streaming_audio_chunk(
         try:
             engine = session.engine
             if not engine:
-                log.info("[Brain] ⚠️  No engine loaded — skipping chunk")
+                log.info("[Brain] engine loaded — skipping chunk")
             else:
                 t_start = time.perf_counter()
 
-                # 1. Transcribe blindly using the Rulebook
                 text = engine.transcribe_chunk(audio)
                 elapsed = time.perf_counter() - t_start
 
                 with session.lock:
                     rec = session.get_or_create_recording(rec_idx)
 
-                    # 2. Check Rulebook to see how to handle the output
+                    # engine those interally handle streaming => engine.is_stateful =True
                     if engine.is_stateful():
-                        # For cumulative engines, we store the full text in part 0
                         rec.transcript_parts = {0: text}
                     else:
-                        # Stateless backends transcribe chunks independently
                         last_chunk_text = rec.transcript_parts.get(seq - 1, "")
-                        # Deduplicate the new chunk against the last chunk text
                         from src.streaming.session import analyze_duplicate_chunk_prefix
-                        dedup_analysis = analyze_duplicate_chunk_prefix(last_chunk_text, text)
+
+                        dedup_analysis = analyze_duplicate_chunk_prefix(
+                            last_chunk_text, text
+                        )
 
                         rec.transcript_parts[seq] = dedup_analysis.cleaned_text
 
@@ -354,19 +399,25 @@ def handle_streaming_audio_chunk(
             "decode_seconds": round(elapsed, 2),
             "last_chunk_text": last_chunk_text,
             "raw_text": text,
-            "cleaned_text_after_dedup": dedup_analysis.cleaned_text if dedup_analysis else text,
+            "cleaned_text_after_dedup": dedup_analysis.cleaned_text
+            if dedup_analysis
+            else text,
             "dedup_stats": {
                 "overlap_word_count": (
                     dedup_analysis.overlap_word_count if dedup_analysis else 0
                 ),
-                "trim_applied": dedup_analysis.trim_applied if dedup_analysis else False,
+                "trim_applied": dedup_analysis.trim_applied
+                if dedup_analysis
+                else False,
                 "combined_score": (
-                    round(dedup_analysis.combined_score, 4)
-                    if dedup_analysis
-                    else 0.0
+                    round(dedup_analysis.combined_score, 4) if dedup_analysis else 0.0
                 ),
-                "char_score": round(dedup_analysis.char_score, 4) if dedup_analysis else 0.0,
-                "token_score": round(dedup_analysis.token_score, 4) if dedup_analysis else 0.0,
+                "char_score": round(dedup_analysis.char_score, 4)
+                if dedup_analysis
+                else 0.0,
+                "token_score": round(dedup_analysis.token_score, 4)
+                if dedup_analysis
+                else 0.0,
                 "skipped_too_small": (
                     dedup_analysis.skipped_because_result_too_small
                     if dedup_analysis
@@ -390,7 +441,7 @@ def handle_streaming_audio_chunk(
         },
     )
 
-    _finalize_recording_if_ready(session_id, rec_idx)
+    finish_recording(session_id, rec_idx)
 
 
 def _mark_session_closed(session_id: str, rec_idx: int) -> None:
@@ -402,7 +453,7 @@ def _mark_session_closed(session_id: str, rec_idx: int) -> None:
         rec = session.get_or_create_recording(rec_idx)
         rec.closed = True
 
-    _finalize_recording_if_ready(session_id, rec_idx)
+    finish_recording(session_id, rec_idx)
 
 
 def _handle_session_event(blob: bytes) -> None:
@@ -414,7 +465,6 @@ def _handle_session_event(blob: bytes) -> None:
         header, payload_blob = blob.split(b"\n\n", 1)
         # Split into 3 parts: CMD, session_id, recording_index
         _, session_id, rec_idx_str = header.decode("utf-8").strip().split(":", 2)
-
         payload = json.loads(payload_blob.decode("utf-8"))
         if not isinstance(payload, dict):
             raise ValueError("session event payload must be a JSON object")
@@ -422,6 +472,14 @@ def _handle_session_event(blob: bytes) -> None:
         # Inject the recording index from the header into the payload
         # so _handle_session_telemetry_event routes it to the correct recording slot.
         payload["recording_index"] = int(rec_idx_str)
+
+        # apply the mode to rec object to route its text to correct
+        # destination like agent or normal refine-ment
+        if payload.get("type") == "session_started":
+            mode = payload.get("input_mode", "dictation")
+            session = _get_or_create_session(session_id)
+            with session.lock:
+                session.get_or_create_recording(int(rec_idx_str)).mode = mode
 
         log.info(
             "📡 Session event received",
@@ -434,9 +492,9 @@ def _handle_session_event(blob: bytes) -> None:
         log.warning("Bad session event command", error=str(e))
 
 
-def _transcribe_raw_connection_audio(blob: bytes, t_connect: float) -> None:
+def _transcribe_whole_audio(blob: bytes, t_connect: float) -> None:
     """
-    Handles legacy 'one-shot' audio transcription for non-streaming modes.
+    speech to text without streaming ( multi chunk processing )
     In this mode, the Brain receives the entire audio recording as a single
     block of data. It normalizes the entire block, runs a single transcription
     pass, and pastes the result. This path is used as a fallback or for
@@ -446,7 +504,7 @@ def _transcribe_raw_connection_audio(blob: bytes, t_connect: float) -> None:
         engine = backend_info.get("engine")
 
     if not engine:
-        log.info("[Brain] ⚠️  No engine loaded — skipping")
+        log.info("[Brain] No engine loaded — skipping")
         send_hud("hide")
         return
 
@@ -454,37 +512,40 @@ def _transcribe_raw_connection_audio(blob: bytes, t_connect: float) -> None:
         audio_int16 = np.frombuffer(blob[: len(blob) // 2 * 2], dtype=np.int16)
         audio = _normalize_audio(audio_int16)
         if audio is None:
-            log.info("[Brain] 🔇 Nothing detected")
+            log.info("[Brain] No Voice detected in audio.")
             send_hud("hide")
             return
 
-        log.info("[Brain] 🎙️  Final utterance decode")
+        log.info("[Brain] transcribe chunk....  ")
         send_hud("process")
         final_text = engine.transcribe_chunk(audio)
         if not final_text:
-            log.info("[Brain] 🔇 Nothing detected")
+            log.info("[Brain] No transcribe text from audio.")
             send_hud("hide")
             return
     except (OSError, RuntimeError, ValueError) as e:
-        log.info("[Brain] Audio decode error: %s", e)
+        log.info("[Brain] Audio transcribe error: %s", e)
         send_hud("hide")
         return
 
     stt_time = time.perf_counter() - t_connect
+    with mode_lock:
+        raw_mode = mode
+    if raw_mode == "agent":
+        threading.Thread(
+            target=call_agent, args=(final_text, raw_mode), daemon=True
+        ).start()
+        return
 
     t_refine_start = time.perf_counter()
-    cleaned_text = refine_text_with_fallbacks(final_text)
+    cleaned_text = refine_text(final_text)
     refine_time = time.perf_counter() - t_refine_start
     llm_log_str = f"{refine_time:.2f}s"
 
-    log.info(
-        f'[Brain] 📝 [STT: {stt_time:.2f}s | LLM: {llm_log_str}] → "{cleaned_text}"'
-    )
+    log.info(f'[Brain] [STT: {stt_time:.2f}s | LLM: {llm_log_str}] → "{cleaned_text}"')
 
     paste_instantly(cleaned_text + " ")
-    # We do not use telemetry for the non-streaming path currently, but we can show the table.
     _show_summary_table("one-shot", final_text, cleaned_text, stt_time, refine_time)
-
     send_hud("done")
 
 
@@ -499,9 +560,9 @@ def paste_instantly(text: str):
     if platform.system() == "Darwin":
         try:
             # Save old clipboard
-            old = subprocess.check_output(["pbpaste"], stderr=subprocess.DEVNULL).decode(
-                "utf-8", errors="ignore"
-            )
+            old = subprocess.check_output(
+                ["pbpaste"], stderr=subprocess.DEVNULL
+            ).decode("utf-8", errors="ignore")
 
             # Copy new text
             with subprocess.Popen(["pbcopy"], stdin=subprocess.PIPE) as proc:
@@ -583,18 +644,29 @@ def handle_connection(conn):
     if not raw_audio:
         return
     blob = bytes(raw_audio)
-    # log.info("📥 Utterance received", size=len(blob)) # Silenced for Zen mode
 
     if blob.startswith(b"CMD_SWITCH_MODEL:"):
         _handle_switch_model(blob)
     elif blob.startswith(b"CMD_SESSION_COMMIT:"):
         _handle_session_commit(blob)
+    elif blob.startswith(b"CMD_SET_INPUT_MODE:"):
+        _handle_set_input_mode(blob)
     elif blob.startswith(b"CMD_SESSION_EVENT:") and b"\n\n" in blob:
         _handle_session_event(blob)
     elif blob.startswith(b"CMD_AUDIO_CHUNK:") and b"\n\n" in blob:
         _handle_chunk_command(blob)
     else:
-        _transcribe_raw_connection_audio(blob, t_connect)
+        _transcribe_whole_audio(blob, t_connect)
+
+
+def _handle_set_input_mode(blob: bytes) -> None:
+    """Set the mode used to route input recording to agent or stt"""
+    global mode
+    raw_mode = blob.decode("utf-8").strip().split(":", 1)[1].strip()
+
+    with mode_lock:
+        mode = raw_mode if raw_mode in {"dictation", "agent"} else "dictation"
+        log.info("Input mode set", mode=mode)
 
 
 def _handle_switch_model(blob: bytes):
@@ -608,16 +680,16 @@ def _handle_switch_model(blob: bytes):
     """
     try:
         new_model = blob.decode("utf-8").strip().split(":", 1)[1]
-        log.info("🔄 Switching model", model=new_model)
+        log.info("Switching model", model=new_model)
         with backend_lock:
-            backend_info["engine"] = None # first unload the model to free memory
+            backend_info["engine"] = None  # first unload the model to free memory
             gc.collect()
             backend_info["engine"] = load_transcription_engine(new_model)
 
             with session_store_lock:
                 session_store.clear()
 
-            log.info("✅ Model switched", model=new_model)
+            log.info("Model switched", model=new_model)
     except (KeyError, ValueError, RuntimeError) as e:
         log.error("Switching failed", error=str(e))
 
@@ -657,7 +729,9 @@ def _handle_chunk_command(blob: bytes):
             size=len(audio_bytes),
             session=session_id[:8],
         )
-        handle_streaming_audio_chunk(session_id, int(rec_idx_str), int(seq_text), audio_bytes)
+        _transcribe_stream_chunk(
+            session_id, int(rec_idx_str), int(seq_text), audio_bytes
+        )
     except (ValueError, TypeError) as e:
         log.warning("Bad chunk header", error=str(e))
 
@@ -687,7 +761,7 @@ def start_server():
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(settings.socket_path)
     server.listen(10)
-    log.info(f"[Brain] ✅ Streaming server ready at {settings.socket_path}")
+    log.info(f"[Brain] Streaming server ready at {settings.socket_path}")
 
     try:
         while True:
@@ -720,8 +794,9 @@ def start_server():
         # Close the LLM router connection pool safely
         try:
             from src.text_refiner.llm_router import global_http_client
+
             global_http_client.close()
-            log.info("[Brain] 🌐 LLM Router connection pool closed")
+            log.info("[Brain] LLM Router connection pool closed")
         except (ImportError, AttributeError) as e:
             log.warning("Failed to close LLM router client: %s", e)
 

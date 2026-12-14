@@ -22,6 +22,7 @@ class RecordingState:
     received_count: int = 0
     done_count: int = 0
     closed: bool = False
+    mode: str = "dictation"
     finalized: bool = False
     transcript_parts: dict = field(default_factory=dict)
     stt_time: float = 0.0

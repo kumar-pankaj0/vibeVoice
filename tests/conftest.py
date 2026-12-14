@@ -1,3 +1,10 @@
+import os
+import sys
+
+# Use Qt offscreen mode on headless Linux (Colab, CI) when no display is available.
+if sys.platform.startswith("linux") and not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 import pytest
 import numpy as np
 

@@ -30,7 +30,7 @@ def test_router_rotates_on_failure(mock_env_get, mock_call_api, mock_check_key):
 
     # Verify first call used Groq config
     args, kwargs = mock_call_api.call_args_list[0]
-    assert kwargs["base_url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert kwargs["base_url"] == "https://api.groq.com/openai/v1"
     assert kwargs["model"] == "llama-3.3-70b-versatile"
 
     # 2. Second call uses Cerebras
@@ -43,7 +43,7 @@ def test_router_rotates_on_failure(mock_env_get, mock_call_api, mock_check_key):
 
     # Verify second call used Cerebras config
     args, kwargs = mock_call_api.call_args_list[1]
-    assert kwargs["base_url"] == "https://api.cerebras.ai/v1/chat/completions"
+    assert kwargs["base_url"] == "https://api.cerebras.ai/v1"
     assert kwargs["model"] == "llama3.1-8b"
 
 

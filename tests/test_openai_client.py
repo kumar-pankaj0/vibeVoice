@@ -18,13 +18,13 @@ def test_run_refinement_success(mock_openai_cls):
         model="test_model",
         raw_text="dirty text",
     )
-    assert result.choices[0].message.content == "Cleaned text"
+    assert result == "Cleaned text"
     kwargs = mock_client.chat.completions.create.call_args.kwargs
     assert kwargs["model"] == "test_model"
     assert "dirty text" in str(kwargs["messages"])
 
 
-@patch("src.text_refiner.,providers.openai_client.OpenAI")
+@patch("src.text_refiner.providers.openai_client.OpenAI")
 def test_run_refinement_error(mock_openai_cls):
     mock_client = Mock()
     mock_client.chat.completions.create.side_effect = OpenAIError("boom")

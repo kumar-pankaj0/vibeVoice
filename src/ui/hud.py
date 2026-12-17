@@ -10,7 +10,7 @@ import time
 
 from PySide6.QtCore import QObject, QRectF, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
-from PySide6.QtWidgets import QApplication, QTextEdit, QWidget
+from PySide6.QtWidgets import QApplication, QPlainTextEdit, QWidget
 from src.utils.settings import settings
 
 # Global activation policy setup for macOS
@@ -18,6 +18,7 @@ _HAS_APPKIT = False
 if platform.system() == "Darwin":
     try:
         from AppKit import NSApplication, NSApplicationActivationPolicyAccessory
+
         ns_app = NSApplication.sharedApplication()
         ns_app.setActivationPolicy_(NSApplicationActivationPolicyAccessory)
     except ImportError:
@@ -29,6 +30,7 @@ if platform.system() == "Darwin":
             NSStatusWindowLevel,
             NSWindowCollectionBehaviorCanJoinAllSpaces,
         )
+
         _HAS_APPKIT = True
     except ImportError:
         pass
@@ -58,21 +60,23 @@ class HudCommandBridge(QObject):
     creates a timer in that thread (which has no Qt event loop), so the
     callback never fires and HUD state never changes.
     """
+
     command_received = Signal(str)
 
 
 class RoundedRectangularIndicatorWidget(QWidget):
     """Persistent floating indicator that renders animated vertical bars."""
+
     def __init__(self):
         super().__init__()
 
         # 1. Fundamental Window Flags
         self.setWindowFlags(
-            Qt.WindowStaysOnTopHint |       # Always above other windows
-            Qt.FramelessWindowHint |        # No title bar or borders
-            Qt.Tool |                       # Floating tool level (macOS/Linux)
-            Qt.WindowDoesNotAcceptFocus |   # Keyboard ignores this window
-            Qt.WindowTransparentForInput    # Mouse clicks go through to windows behind
+            Qt.WindowStaysOnTopHint  # Always above other windows
+            | Qt.FramelessWindowHint  # No title bar or borders
+            | Qt.Tool  # Floating tool level (macOS/Linux)
+            | Qt.WindowDoesNotAcceptFocus  # Keyboard ignores this window
+            | Qt.WindowTransparentForInput  # Mouse clicks go through to windows behind
         )
 
         # 2. Attributes for persistence and non-activation
@@ -86,7 +90,7 @@ class RoundedRectangularIndicatorWidget(QWidget):
 
         self.setFixedSize(INDICATOR_WIDTH, INDICATOR_HEIGHT)
 
-        self.log_box = QTextEdit(self)
+        self.log_box = QPlainTextEdit(self)
         self.log_box.setReadOnly(True)
         self.log_box.setMaximumBlockCount(400)
         self.log_box.setFixedSize(560, 360)
@@ -103,7 +107,7 @@ class RoundedRectangularIndicatorWidget(QWidget):
         # Smooth transition: rendered amplitude and pill size lerp toward target each frame
         # to avoid jarring instant state changes (inspired by Wispr Flow)
         self._smooth_amplitude = 0.0
-        self._smooth_width = 44.0   # Idle width
+        self._smooth_width = 44.0  # Idle width
         self._smooth_height = 20.0  # Idle height
         self._smooth_spinner_opacity = 0.0  # Smooth fade in for loading spinner
         self._smooth_bar_offset = 0.0  # Smooth left/right shift for bars
@@ -144,7 +148,9 @@ class RoundedRectangularIndicatorWidget(QWidget):
 
                 if ns_window:
                     # Behavior: Join all spaces (full screen support)
-                    ns_window.setCollectionBehavior_(NSWindowCollectionBehaviorCanJoinAllSpaces)
+                    ns_window.setCollectionBehavior_(
+                        NSWindowCollectionBehaviorCanJoinAllSpaces
+                    )
 
                     # Level: Elevate to Status Level (above Dock)
                     ns_window.setLevel_(NSStatusWindowLevel)
@@ -219,9 +225,7 @@ class RoundedRectangularIndicatorWidget(QWidget):
                 else 0.0
             )
             spinner_fade_speed = (
-                10.0
-                if target_spinner > self._smooth_spinner_opacity
-                else 25.0
+                10.0 if target_spinner > self._smooth_spinner_opacity else 25.0
             )
             self._smooth_spinner_opacity += (
                 target_spinner - self._smooth_spinner_opacity
@@ -254,7 +258,9 @@ class RoundedRectangularIndicatorWidget(QWidget):
         outline_pen = QPen(self._border_color, 1)
         painter.setPen(outline_pen)
         painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(pill_rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+        painter.drawRoundedRect(
+            pill_rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius
+        )
 
         # 3. Draw the Vertical Bars (Waveform)
         self._draw_vertical_bars(painter, elapsed, dt, pill_rect)
@@ -285,7 +291,7 @@ class RoundedRectangularIndicatorWidget(QWidget):
         # Bar layout — 11 centered bars, 3px wide with 2px gap
         # Full pill-shaped rounding (radius = width/2) creates smooth capsules.
         num_bars = 9
-        bar_spacing = 5    # 3px bar + 2px gap
+        bar_spacing = 5  # 3px bar + 2px gap
         bar_width = 3
         bar_rounding = bar_width / 2.0  # Full pill shape — perfectly round tips
         total_width = (num_bars - 1) * bar_spacing + bar_width
@@ -323,9 +329,8 @@ class RoundedRectangularIndicatorWidget(QWidget):
 
             # Multi-frequency layered oscillation — two sin waves at different
             # speeds create smooth, organic movement across the bar group
-            wave = (
-                0.60 * math.sin(elapsed * 2.0 + offset)
-                + 0.40 * math.sin(elapsed * 3.4 + offset * 1.3)
+            wave = 0.60 * math.sin(elapsed * 2.0 + offset) + 0.40 * math.sin(
+                elapsed * 3.4 + offset * 1.3
             )
 
             # Drastic bell curve — edges shrink by 85% to become tiny dots
@@ -363,7 +368,9 @@ class RoundedRectangularIndicatorWidget(QWidget):
                 bar_rounding,
             )
 
-    def _draw_loading_spinner(self, painter: QPainter, elapsed: float, pill_rect: QRectF):
+    def _draw_loading_spinner(
+        self, painter: QPainter, elapsed: float, pill_rect: QRectF
+    ):
         """Draws an iOS-style 12-tick activity indicator inside the pill."""
         center = pill_rect.center()
         # Shift the spinner to the right side of the pill
@@ -406,8 +413,10 @@ class RoundedRectangularIndicatorWidget(QWidget):
 
         painter.restore()
 
+
 class OscillatingInterfaceController:
     """Manage widget lifecycle, positioning, and state transitions."""
+
     def __init__(self):
         self.widget = RoundedRectangularIndicatorWidget()
 
@@ -446,7 +455,7 @@ class OscillatingInterfaceController:
         """Handles incoming commands to change the indicator's behavior."""
         if command.startswith("agentlog::"):
             # Check raw command first: lowercasing would destroy log case.
-            self.widget.append_log_line(command[len("agentlog::"):].strip())
+            self.widget.append_log_line(command[len("agentlog::") :].strip())
             self.widget.update_interface_state(STATE_PROCESSING)
             return
         cmd = command.lower()
@@ -470,6 +479,7 @@ class OscillatingInterfaceController:
         # Delay the FPS drop so the smooth fade-out animation completes at 60 FPS
         QTimer.singleShot(600, lambda: self._set_animation_speed(100))
 
+
 class HudServer(threading.Thread):
     """
     TCP server that listens for state commands from Ear and Brain.
@@ -479,6 +489,7 @@ class HudServer(threading.Thread):
     queues the signal and delivers it on the main thread where the
     controller can safely update the widget.
     """
+
     def __init__(self, controller):
         super().__init__(daemon=True)
         self.controller = controller
@@ -508,9 +519,11 @@ class HudServer(threading.Thread):
                     # Emit signal — Qt queues it to the main thread automatically
                     self.command_bridge.command_received.emit(command)
 
+
 def initialize_hud() -> OscillatingInterfaceController:
     """Helper to instantiate the controller."""
     return OscillatingInterfaceController()
+
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)

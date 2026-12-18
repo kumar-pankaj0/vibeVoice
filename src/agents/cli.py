@@ -6,22 +6,6 @@ from collections.abc import Sequence
 
 from src.agents.agents import MAX_STEPS, run_agent
 
-SAFE_TOOLS = {"search_files", "read_files"}
-
-
-def _approve_bash(name: str, args: dict) -> bool:
-    if name != "bash":
-        return True
-
-    print("\nBash approval needed")
-    print(f"  command: {args.get('command', '')}")
-    print(f"  cwd    : {args.get('cwd', '.')}")
-    try:
-        answer = input("Run it? [y/N] ").strip().lower()
-    except EOFError:
-        return False
-    return answer in {"y", "yes"}
-
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -40,11 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=MAX_STEPS,
         help=f"Maximum model steps before stopping (default {MAX_STEPS}).",
     )
-    parser.add_argument(
-        "--allow-bash",
-        action="store_true",
-        help="Enable bash and ask for approval before each command.",
-    )
+
     return parser
 
 
@@ -68,10 +48,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("No prompt given.", file=sys.stderr)
         return 2
 
-    allowed_tools = set(SAFE_TOOLS)
-    if args.allow_bash:
-        allowed_tools.add("bash")
-
     def log(line: str) -> None:
         print(line, flush=True)
 
@@ -80,8 +56,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             prompt,
             max_steps=args.max_steps,
             log_hud=log,
-            allowed_tools=allowed_tools,
-            approve_tool=_approve_bash if args.allow_bash else None,
         )
     except KeyboardInterrupt:
         print("\nStopped.", file=sys.stderr)

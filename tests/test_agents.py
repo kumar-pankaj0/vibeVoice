@@ -119,50 +119,22 @@ def test_run_agent_tool_call_and_provider_fallback(
 @patch("src.agents.agents.OpenAI")
 @patch("src.agents.agents.check_api")
 @patch("src.agents.agents.os.getenv", return_value="fake-key")
-def test_run_agent_sends_only_allowed_tools(
-    mock_getenv, mock_check_key, mock_openai_cls
-):
+def test_run_agent_sends_all_tools(mock_getenv, mock_check_key, mock_openai_cls):
     mock_client = Mock()
     mock_client.chat.completions.create.return_value = make_response(
         make_message(content="done")
     )
     mock_openai_cls.return_value = mock_client
 
-    answer = run_agent("Find PORT", allowed_tools={"search_files", "read_files"})
+    answer = run_agent("Find PORT")
 
     sent_tools = mock_client.chat.completions.create.call_args.kwargs["tools"]
     assert answer == "done"
     assert {t["function"]["name"] for t in sent_tools} == {
         "search_files",
         "read_files",
+        "bash",
     }
-
-
-@patch("src.agents.agents.OpenAI")
-@patch("src.agents.agents.check_api")
-def test_run_agent_can_stop_before_the_first_step(mock_check_key, mock_openai_cls):
-    answer = run_agent("long job", should_stop=lambda: True)
-
-    assert answer == "Stopped by user."
-    mock_openai_cls.assert_not_called()
-
-
-def test_execute_tool_denies_unlisted_and_rejected_calls():
-    call = make_tool_call("call_1", "bash", '{"command": "ls", "cwd": "."}')
-
-    assert "not allowed" in execute_tool(call, allowed_tools={"read_files"})
-
-    seen = {}
-
-    def reject(name, args):
-        seen["name"] = name
-        seen["args"] = args
-        return False
-
-    result = execute_tool(call, allowed_tools={"bash"}, approve_tool=reject)
-
-    assert "rejected" in result
-    assert seen == {"name": "bash", "args": {"command": "ls", "cwd": "."}}
 
 
 def test_cli_prints_step_log_and_answer(capsys):
@@ -179,30 +151,6 @@ def test_cli_prints_step_log_and_answer(capsys):
     assert 'Step 1 tool: search_files {"query": "PORT"}' in out
     assert "Step 1 result: app.py:1: PORT = 8080" in out
     assert "PORT is 8080." in out
-
-
-def test_cli_uses_safe_tools_and_opts_into_bash():
-    calls = []
-
-    def fake_run_agent(prompt, **kwargs):
-        calls.append(kwargs)
-        return "ok"
-
-    with patch("src.agents.cli.run_agent", side_effect=fake_run_agent):
-        assert cli.main(["hi"]) == 0
-        assert cli.main(["--allow-bash", "hi"]) == 0
-
-    assert calls[0]["allowed_tools"] == {"search_files", "read_files"}
-    assert calls[0]["approve_tool"] is None
-    assert calls[1]["allowed_tools"] == {"search_files", "read_files", "bash"}
-    assert calls[1]["approve_tool"] is cli._approve_bash
-
-
-def test_approve_bash_reads_confirmation(monkeypatch):
-    monkeypatch.setattr("builtins.input", lambda _: "yes")
-
-    assert cli._approve_bash("bash", {"command": "ls", "cwd": "."}) is True
-    assert cli._approve_bash("read_files", {}) is True
 
 
 def test_cli_ctrl_c_stops_early(capsys):

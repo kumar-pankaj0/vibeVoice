@@ -5,7 +5,7 @@ Turn VibeVoice into a local voice-to-action engineering agent. Target a desktop 
 
 ## Current State (Phase 1 done)
 - Agent loop: `src/agents/agents.py`
-  - `run_agent(user_prompt, max_steps, messages)` calls an OpenAI-compatible chat API with tool calls.
+  - `run_agent(user_prompt, max_steps, log_hud)` calls an OpenAI-compatible chat API with tool calls.
   - Providers are tried in order: Groq, then Cerebras.
   - Step limit: `MAX_STEPS = 10`.
 - Tools: `src/agents/tools.py`
@@ -15,8 +15,7 @@ Turn VibeVoice into a local voice-to-action engineering agent. Target a desktop 
 - Tests: `tests/test_agents.py` (passing).
 - Agent CLI: `src/agents/cli.py`, entry point `vibevoice-agent`.
   - Runs one prompt without the voice path and prints every step.
-  - Safe defaults: only `search_files` and `read_files`.
-  - `--allow-bash` adds bash and asks before each command.
+  - All three tools are available. `bash` currently runs without approval.
   - `--max-steps` sets the limit; Ctrl+C stops early.
 - Text refiner now uses the OpenAI SDK: `src/text_refiner/providers/openai_client.py` (`run_refinement`). Router: `src/text_refiner/llm_router.py`. The router catches `OpenAIError` and falls back to the next provider.
 
@@ -40,7 +39,7 @@ The HUD becomes a large page box that shows the whole agent run.
 - Run: `python -m src.agents.cli "prompt"` or the installed `vibevoice-agent "prompt"`.
 - The step log shows each tool call, its arguments, and its result, then the final answer.
 - `--max-steps` keeps the step limit. Ctrl+C stops the run early.
-- Safe defaults: only `search_files` and `read_files`. `--allow-bash` adds bash and asks before each command.
+- All three tools are available. `bash` currently runs without approval.
 - Provider errors and a used-up step limit exit with code 1.
 
 ## Files to Change for Agent Mode

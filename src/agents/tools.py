@@ -2,6 +2,7 @@ import shutil
 import subprocess
 
 MAX_OUTPUT_TOKEN = 4000
+MAX_READ_LINE = 500
 TIMEOUT = 400
 
 
@@ -78,31 +79,60 @@ def grep_files(query: str, path: str = ".") -> str:
     return _truncate(output) if output else "No matches found."
 
 
-def read_files(path: str, start_line: int, end_line: int):
+def read_files(path: str, start_line: int = 1, end_line: int | None = None):
+    """Read some lines from one file, and put a line number in front of each line.
+
+    read_file work in this  order: 
+    1. If start_line is not given, use 1. If start_line is less than 1, also use 1.
+    2. If end_line is not given, set end_line to start_line plus MAX_READ_LINE, then minus 1.
+    3. If end_line is less than start_line, return an error message and stop.
+    4. Count the lines from start_line to end_line, and count the start_line itself and the end_line itself too. If that count is more than MAX_READ_LINE, return an error message and stop.
+    5. Open the file and read it one line at a time.
+    6. Count every line in the file to learn the total number of lines.
+    7. Keep each line whose number is from start_line to end_line, and count the start_line itself and the end_line itself too.
+    8. If the file cannot be opened or read, return an error message and stop.
+    9. If the file has 0 lines, return the text "File is empty" and stop.
+    10. If start_line is greater than the total number of lines, return an error message and stop.
+    11. Return one header line that tells the range and the total number of lines, then the kept lines.
+    """
+    total_lines = 0 
+    last_line_shown = 0 
+    selected_lines = [] 
+    
+    if start_line is None:
+        start_line = 1 
+    start_line = max(1, start_line)
+    if end_line is None:
+        end_line = start_line + MAX_READ_LINE - 1 
+    
+    if end_line < start_line:
+        return "Error: end_line must be greater than or equal to start_line"
+  
+    if (end_line - start_line + 1) > MAX_READ_LINE:
+         
+        return f"Error: too many lines requested. Read at most {MAX_READ_LINE} lines at a time."
+    
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
-            lines = f.read().splitlines()
+            for line_number, line_text in enumerate(f, start=1):
+                total_lines = line_number 
+                if line_number >= start_line and line_number <= end_line:
+                    last_line_shown = line_number 
+                    selected_lines.append(
+                        f"{line_number}: {line_text}"
+                    )
+                    
     except OSError as err:
         return f"Error reading file '{path}': {err}"
-
-    total_lines = len(lines)
+                                    
     if total_lines == 0:
         return "File is empty"
 
-    start = max(1, start_line)
-    end = total_lines if end_line is None else min(total_lines, end_line)
+    if start_line > total_lines:
+        return f"Error: start_line {start_line} is greater than total lines in file ({total_lines} lines)"
 
-    if start > total_lines:
-        return f"Start line {start} is past end of file ({total_lines} lines)"
-    if end < start:
-        return "end_line must be >= start_line"
-
-    selected = lines[start - 1 : end]
-    numbered_lines = [
-        f"{idx}: {content}" for idx, content in enumerate(selected, start=start)
-    ]
-    headers = f"Showing lines {start}-{end} of total {total_lines}"
-    return headers + "\n" + "\n".join(numbered_lines)
+    header_line = f"Showing lines {start_line}-{last_line_shown} of total {total_lines} lines"
+    return header_line + "\n" + "".join(selected_lines)
 
 
 tools: list[dict] = [
@@ -120,7 +150,7 @@ tools: list[dict] = [
                     },
                     "path": {
                         "type": "string",
-                        "description": "Directory or file path to search inside (defaults to '.').",
+                        "description": "Directory or file path to search inside. You can leave this out; then the tool searches in the current directory, written as '.'."
                     },
                 },
                 "required": ["query"],
@@ -132,24 +162,24 @@ tools: list[dict] = [
         "type": "function",
         "function": {
             "name": "read_files",
-            "description": "Read numbered lines from one file path between start_line and end_line.",
+            "description": "Read numbered lines from one file. You can leave out start_line and end_line. When you leave out start_line, reading starts at line 1. When you leave out end_line, the tool reads 500 lines, and the start_line itself counts as the first of those 500 lines. One read gives you at most 500 lines.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "Path to the file to read.",
+                        "description": "Path of the file to read.",
                     },
                     "start_line": {
                         "type": "integer",
-                        "description": "First line number to read (starts at 1).",
+                        "description": "The first line to read. You can leave this out; then reading starts at line 1. If you give a number below 1, the tool starts at line 1 anyway.",
                     },
                     "end_line": {
                         "type": "integer",
-                        "description": "Last line number to read (inclusive).",
+                        "description": "The last line to read. The end_line itself is also read. You can leave this out; then the tool reads 500 lines, and the start_line itself counts as the first of those 500 lines.",
                     },
                 },
-                "required": ["path", "start_line", "end_line"],
+                "required": ["path"],
                 "additionalProperties": False,
             },
         },

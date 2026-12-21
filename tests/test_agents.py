@@ -66,9 +66,28 @@ def test_read_files_valid_and_missing(tmp_path):
     content = read_files(str(sample), 1, 2)
     missing = read_files(str(tmp_path / "missing.txt"), 1, 2)
 
-    assert content.startswith("Showing lines 1-2 of total 3")
+    assert content.startswith("Showing lines 1-2 of total 3 lines")
     assert "1: line one" in content
     assert missing.startswith("Error reading file")
+
+    defaulted = read_files(str(sample))
+    assert defaulted.startswith("Showing lines 1-3 of total 3 lines")
+
+    empty = tmp_path / "empty.txt"
+    empty.write_text("", encoding="utf-8")
+    assert read_files(str(empty)) == "File is empty"
+
+    past = read_files(str(sample), 4, 4)
+    assert past == "Error: start_line 4 is greater than total lines in file (3 lines)"
+
+    too_many = read_files(str(sample), 1, 501)
+    assert too_many == "Error: too many lines requested. Read at most 500 lines at a time."
+
+    clamped = read_files(str(sample), 0, 1)
+    assert clamped.startswith("Showing lines 1-1 of total 3 lines")
+
+    backwards = read_files(str(sample), 2, 1)
+    assert backwards == "Error: end_line must be greater than or equal to start_line"
 
 
 def test_execute_tool_valid_unknown_and_bad_json(tmp_path):

@@ -49,7 +49,7 @@ def bash(command, cwd):
     return _truncate("\n".join(output_parts).strip())
 
 
-def search_files(query: str, path: str = ".") -> str:
+def grep_files(query: str, path: str = ".") -> str:
     """Search file contents with rg, or file names with find as fallback."""
     if not query or not query.strip():
         return "Error: empty search query"
@@ -58,7 +58,7 @@ def search_files(query: str, path: str = ".") -> str:
     cmd = (
         [rg_bin, "-n", "--no-heading", "--color=never", query, path]
         if rg_bin
-        else ["find", path, "-iname", f"*{query}*"]
+        else ["grep", "-rn", query, path]
     )
     try:
         process = subprocess.run(
@@ -109,14 +109,14 @@ tools: list[dict] = [
     {
         "type": "function",
         "function": {
-            "name": "search_files",
-            "description": "Search file contents (using rg) or file paths (using find) for a query string.",
+            "name": "grep_files",
+            "description": "Search inside files for a non-empty text string or pattern using available search tools. Never pass an empty query string.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Text pattern or filename fragment to search for.",
+                        "description": "Non-empty word or pattern to search for. Must not be empty.",
                     },
                     "path": {
                         "type": "string",
@@ -132,21 +132,21 @@ tools: list[dict] = [
         "type": "function",
         "function": {
             "name": "read_files",
-            "description": "for reading files by providing files paths",
+            "description": "Read numbered lines from one file path between start_line and end_line.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "file path you want to read",
+                        "description": "Path to the file to read.",
                     },
                     "start_line": {
                         "type": "integer",
-                        "description": "start_line where from you want to start reading the file",
+                        "description": "First line number to read (starts at 1).",
                     },
                     "end_line": {
                         "type": "integer",
-                        "description": "end_line of file you want to stop reading",
+                        "description": "Last line number to read (inclusive).",
                     },
                 },
                 "required": ["path", "start_line", "end_line"],
@@ -158,13 +158,13 @@ tools: list[dict] = [
         "type": "function",
         "function": {
             "name": "bash",
-            "description": "bash function to run any command",
+            "description": "Execute any shell command or program inside the directory cwd and return its combined standard output and standard error text. Capable of inspecting directory contents and file metadata, searching or transforming text, checking system or version control state, running programs, scripts, builds, and tests, and performing any operation supported by installed command-line tools.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "command": {
                         "type": "string",
-                        "description": "Shell command to run, such as rg or find.",
+                        "description": "Non-empty shell command to run.",
                     },
                     "cwd": {
                         "type": "string",

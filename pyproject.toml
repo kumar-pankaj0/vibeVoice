@@ -57,4 +57,5 @@ pythonpath = "src"
 [dependency-groups]
 dev = [
     "pylint>=4.0.5",
+    "pytest>=8.0.0",
 ]

@@ -106,7 +106,7 @@ Run one prompt through the tool agent without starting the voice path:
 python -m src.agents.cli "Find where PORT is defined"
 ```
 
-The command prints each tool call, its arguments, and its result, then the final answer. It uses `GROQ_API_KEY` first and falls back to `CEREBRAS_API_KEY`.
+The command prints each tool call, its arguments, and its result, then the final answer. It uses `GROQ_API_KEY`.
 
 - `--max-steps N` limits model steps (default `10`).
 - `bash` is available to the agent without an approval prompt.

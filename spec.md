@@ -6,10 +6,10 @@ Turn VibeVoice into a local voice-to-action engineering agent. Target a desktop 
 ## Current State (Phase 1 done)
 - Agent loop: `src/agents/agents.py`
   - `run_agent(user_prompt, max_steps, log_hud)` calls an OpenAI-compatible chat API with tool calls.
-  - Providers are tried in order: Groq, then Cerebras.
+  - Provider: Groq only.
   - Step limit: `MAX_STEPS = 10`.
 - Tools: `src/agents/tools.py`
-  - `search_files(query, path)`
+  - `grep_files(query, path)`
   - `read_files(path, start_line, end_line)`
   - `bash(command, cwd)`
 - Tests: `tests/test_agents.py` (passing).

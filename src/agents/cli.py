@@ -19,6 +19,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Prompt to run. Omit it to type the prompt interactively.",
     )
     parser.add_argument(
+        "--stream",
+        action="store_true",
+        help="Print model output pieces as they arrive.",
+    )
+    parser.add_argument(
         "--max-steps",
         type=int,
         default=MAX_STEPS,
@@ -48,21 +53,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("No prompt given.", file=sys.stderr)
         return 2
 
-    def log(line: str) -> None:
-        print(line, flush=True)
+    def log(*args, **kwargs) -> None:
+        kwargs.setdefault("flush", True)
+        print(*args, **kwargs)
 
     try:
         answer = run_agent(
             prompt,
             max_steps=args.max_steps,
-            log_hud=log,
+            # logs_hud implementation is pending for ui componet
+            log_hud=None,
+            print_fn = log, 
+            stream = args.stream
         )
     except KeyboardInterrupt:
         print("\nStopped.", file=sys.stderr)
         return 130
 
-    print(f"\nAnswer:\n{answer}")
-    failed = answer.startswith(("[ERROR]", "Reached maximum"))
+    failed = bool(answer) and answer.startswith(("[ERROR]", "Reached maximum"))
     return 1 if failed else 0
 
 

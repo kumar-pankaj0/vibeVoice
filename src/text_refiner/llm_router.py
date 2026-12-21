@@ -12,25 +12,17 @@ from src import log
 from src.utils.env_manager import check_api
 
 # 1. Configuration for our Providers
-# Fallback order: Groq → Cerebras.
-# If Groq fails, we rotate to Cerebras automatically.
+# Fallback order: Groq 
+# If Groq fails
 PROVIDERS = [
     {
         "name": "Groq",
         "env_var": "GROQ_API_KEY",
         "url": "https://api.groq.com/openai/v1/chat/completions",
-        "model": "llama-3.3-70b-versatile",
+        "model": "openai/gpt-oss-20b",
         "description": "Fastest Performance",
         "feature": "Ultra-low latency",
-    },
-    {
-        "name": "Cerebras",
-        "env_var": "CEREBRAS_API_KEY",
-        "url": "https://api.cerebras.ai/v1/chat/completions",
-        "model": "llama3.1-8b",
-        "description": "Fast Backup",
-        "feature": "Llama 3.1 8B on Cerebras hardware",
-    },
+    }
 ]
 
 # 2. State to remember who is the current leader.

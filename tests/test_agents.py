@@ -4,18 +4,20 @@ from openai import OpenAIError
 
 from src.agents import cli
 from src.agents.agents import execute_tool, run_agent
-from src.agents.tools import read_files, search_files
+from src.agents.tools import read_files, grep_files
 
 
 def make_tool_call(call_id: str, name: str, arguments: str) -> Mock:
     """Build a fake OpenAI SDK tool_call object."""
-    tool_call = Mock()
-    tool_call.id = call_id
-    tool_call.function = Mock()
-    tool_call.function.name = name
-    tool_call.function.arguments = arguments
+    tool_call = {
+            "id" : call_id, 
+            "function" : {
+                "name" : name, 
+                "arguments": arguments
+            }, 
+        }
     return tool_call
-
+    
 
 def make_message(content: str | None = None, tool_calls=None) -> Mock:
     """Build a fake ChatCompletionMessage returned by OpenAI."""
@@ -47,14 +49,14 @@ def make_response(message: Mock) -> Mock:
     return response
 
 
-def test_search_files_finds_match_and_rejects_empty(tmp_path):
+def test_grep_files_finds_match_and_rejects_empty(tmp_path):
     sample = tmp_path / "demo.py"
     sample.write_text("MAX_OUTPUT_TOKEN = 4000\n", encoding="utf-8")
 
-    found = search_files("MAX_OUTPUT_TOKEN", str(tmp_path))
+    found = grep_files("MAX_OUTPUT_TOKEN", str(tmp_path))
 
     assert "demo.py" in found
-    assert search_files("   ", str(tmp_path)) == "Error: empty search query"
+    assert grep_files("   ", str(tmp_path)) == "Error: empty search query"
 
 
 def test_read_files_valid_and_missing(tmp_path):
@@ -79,7 +81,7 @@ def test_execute_tool_valid_unknown_and_bad_json(tmp_path):
         f'{{"path": "{sample}", "start_line": 1, "end_line": 1}}',
     )
     unknown_call = make_tool_call("call_2", "delete_all", "{}")
-    bad_json_call = make_tool_call("call_3", "search_files", "{bad-json")
+    bad_json_call = make_tool_call("call_3", "grep_files", "{bad-json")
 
     assert "1: hi" in execute_tool(ok_call)
     assert "unknown tool" in execute_tool(unknown_call)
@@ -89,31 +91,22 @@ def test_execute_tool_valid_unknown_and_bad_json(tmp_path):
 @patch("src.agents.agents.OpenAI")
 @patch("src.agents.agents.check_api")
 @patch("src.agents.agents.os.getenv", return_value="fake-key")
-def test_run_agent_tool_call_and_provider_fallback(
-    mock_getenv, mock_check_key, mock_openai_cls, tmp_path
+def test_run_agent_reports_error_when_provider_fails(
+    mock_getenv, mock_check_key, mock_openai_cls
 ):
-    sample = tmp_path / "app.py"
-    sample.write_text("PORT = 8080\n", encoding="utf-8")
-
-    tool_req = make_tool_call(
-        "call_search",
-        "search_files",
-        f'{{"query": "PORT", "path": "{tmp_path}"}}',
-    )
     mock_client = Mock()
-    mock_client.chat.completions.create.side_effect = [
-        OpenAIError("simulated Groq failure"),
-        make_response(make_message(content=None, tool_calls=[tool_req])),
-        make_response(make_message(content="PORT is 8080 in app.py.")),
-    ]
+    mock_client.chat.completions.create.side_effect = OpenAIError(
+        "simulated Groq failure"
+    )
     mock_openai_cls.return_value = mock_client
 
     answer = run_agent("Where is PORT defined?")
 
-    assert answer == "PORT is 8080 in app.py."
-    assert mock_client.chat.completions.create.call_count == 3
+    assert answer.startswith(
+        "[ERROR] All providers failed: Groq error: simulated Groq failure"
+    )
+    assert mock_client.chat.completions.create.call_count == 1
     assert "api.groq.com" in mock_openai_cls.call_args_list[0].kwargs["base_url"]
-    assert "api.cerebras.ai" in mock_openai_cls.call_args_list[1].kwargs["base_url"]
 
 
 @patch("src.agents.agents.OpenAI")
@@ -131,7 +124,7 @@ def test_run_agent_sends_all_tools(mock_getenv, mock_check_key, mock_openai_cls)
     sent_tools = mock_client.chat.completions.create.call_args.kwargs["tools"]
     assert answer == "done"
     assert {t["function"]["name"] for t in sent_tools} == {
-        "search_files",
+        "grep_files",
         "read_files",
         "bash",
     }
@@ -139,8 +132,9 @@ def test_run_agent_sends_all_tools(mock_getenv, mock_check_key, mock_openai_cls)
 
 def test_cli_prints_step_log_and_answer(capsys):
     def fake_run_agent(prompt, **kwargs):
-        kwargs["log_hud"]('Step 1 tool: search_files {"query": "PORT"}')
-        kwargs["log_hud"]("Step 1 result: app.py:1: PORT = 8080")
+        kwargs["print_fn"]('Step 1 tool: grep_files {"query": "PORT"}')
+        kwargs["print_fn"]("Step 1 result: app.py:1: PORT = 8080")
+        kwargs["print_fn"]("PORT is 8080.")
         return "PORT is 8080."
 
     with patch("src.agents.cli.run_agent", side_effect=fake_run_agent):
@@ -148,7 +142,7 @@ def test_cli_prints_step_log_and_answer(capsys):
 
     out = capsys.readouterr().out
     assert code == 0
-    assert 'Step 1 tool: search_files {"query": "PORT"}' in out
+    assert 'Step 1 tool: grep_files {"query": "PORT"}' in out
     assert "Step 1 result: app.py:1: PORT = 8080" in out
     assert "PORT is 8080." in out
 
@@ -165,7 +159,11 @@ def test_cli_ctrl_c_stops_early(capsys):
 def test_cli_returns_failure_when_agent_reports_error(capsys):
     error = "[ERROR] All providers failed: missing key"
 
-    with patch("src.agents.cli.run_agent", return_value=error):
+    def fake_run_agent(prompt, **kwargs):
+        kwargs["print_fn"](error)
+        return error
+
+    with patch("src.agents.cli.run_agent", side_effect=fake_run_agent):
         code = cli.main(["hello"])
 
     assert code == 1

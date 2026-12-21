@@ -27,11 +27,10 @@ class VibeVoiceSettings(BaseSettings):
 
     # ── API Keys ───────────────────────────────────────────────────────────
     groq_api_key: str = ""
-    cerebras_api_key: str = ""
 
     # ── Provider & Model ───────────────────────────────────────────────────
     vibevoice_provider_index: int = 0
-    """Index into the PROVIDERS list in llm_router.py (0=Groq, 1=Cerebras)."""
+    """Index into the PROVIDERS list in llm_router.py (0=Groq)."""
 
     # ── Speech Models ─────────────────────────────────────────────────────
     available_stt_models: list[str] = Field(

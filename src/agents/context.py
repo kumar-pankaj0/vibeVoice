@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 
 from openai import AsyncOpenAI
@@ -53,7 +54,11 @@ def build_messages(step_groups: list[list[dict]], user_prompt: str) -> tuple[lis
     return step_groups, messages
 
 
-def append_step_group(step_groups: list[list[dict]], messages: list[dict]) -> list[list[dict]]:
+def append_step_group(
+    step_groups: list[list[dict]],
+    messages: list[dict],
+    print_fn: Callable[..., None] | None = None,
+) -> list[list[dict]]:
     """Add one step group to step_groups and return step_groups.
 
     One step group holds the messages from one model call and its tool results.
@@ -86,6 +91,10 @@ def append_step_group(step_groups: list[list[dict]], messages: list[dict]) -> li
                 path=Path(TOOL_OUTPUT_DIR) / msg["tool_call_id"] / "content.md",
                 content=content,
             )
+            if print_fn:
+                print_fn(
+                    f"[compact] saved long tool output ({msg['tool_call_id']}) to {file_path}"
+                )
             # The next model call does not need the middle of a huge tool result.
             # It only needs to know that the output was cut, where the full file is,
             # and how the output starts and ends.

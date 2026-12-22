@@ -9,7 +9,6 @@ from src.agents.tools import tools as agent_tools
 from src.agents.utils import load_config
 
 CONFIG = load_config()
-MAX_STEPS = CONFIG["max_steps"]
 COMPACTION_THRESHOLD = CONFIG["compaction_threshold"]
 
 tools_mapping = {
@@ -154,7 +153,6 @@ async def run_agent(
     step_group: list[list[dict]],
     user_prompt: str,
     print_fn: Callable[..., None] = print,
-    max_steps: int = MAX_STEPS,
     stream: bool = False,
     log_hud: Callable[[str], None] | None = None,
 ) -> tuple[list[list[dict]], str]:
@@ -164,7 +162,7 @@ async def run_agent(
     token count is over COMPACTION_THRESHOLD. Returns the updated
     step_group list and the final answer string (or an error message).
     """
-    for step in range(1, max_steps + 1):
+    while True: 
         step_group, messages = build_messages(step_group, user_prompt)
         total_tokens = sum(
             estimate_token_count(msg.get('content')) 
@@ -175,8 +173,24 @@ async def run_agent(
         ) 
         if total_tokens > COMPACTION_THRESHOLD:
             try:
+                old_group_count = len(step_group)
+                if print_fn:
+                    print_fn(
+                        f"[compact] starting (tokens={total_tokens}, limit={COMPACTION_THRESHOLD}, groups={old_group_count})"
+                    )
                 step_group = await compact_step_groups(client, model, step_group)
                 step_group, messages = build_messages(step_group, user_prompt)
+                if print_fn:
+                    new_tokens = sum(
+                        estimate_token_count(msg.get("content"))
+                        + estimate_token_count(
+                            json.dumps(msg["tool_calls"]) if msg.get("tool_calls") else None
+                        )
+                        for msg in messages
+                    )
+                    print_fn(
+                        f"[compact] done (groups={old_group_count} -> {len(step_group)}, tokens={total_tokens} -> {new_tokens})"
+                    )
             except OpenAIError as err:
                 if print_fn:
                     print_fn(f"[ERROR] {err}")
@@ -221,19 +235,14 @@ async def run_agent(
             if print_fn:
                 print_fn(
                     f"({tool_call['function']['name']})"
-                    f" > {tool_call['function']['arguments']}"
+                    f" : {tool_call['function']['arguments']}"
                 )
             result = execute_tool(tool_call)
-            if print_fn:
-                print_fn(f"             < {result}")
             groups.append(
                 {"role": "tool", "tool_call_id": tool_call["id"], "content": result}
             )
         step_group = append_step_group(
             step_groups=step_group,
             messages=groups,
+            print_fn=print_fn,
         )
-
-    if print_fn:
-        print_fn("Reached maximum tool steps without a final answer")
-    return step_group, "Reached maximum tool steps without a final answer"

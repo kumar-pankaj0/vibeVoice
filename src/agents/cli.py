@@ -8,7 +8,7 @@ from collections.abc import Sequence
 
 from openai import AsyncOpenAI
 
-from src.agents.agents import MAX_STEPS, run_agent
+from src.agents.agents import run_agent
 from src.text_refiner.llm_router import PROVIDERS
 from src.utils.env_manager import check_api
 
@@ -31,12 +31,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print model output pieces as they arrive.",
     )
     parser.add_argument(
-        "--max-steps",
-        type=int,
-        default=MAX_STEPS,
-        help=f"Maximum model steps before stopping (default {MAX_STEPS}).",
-    )
-    parser.add_argument(
         "--provider",
         choices=[provider["name"] for provider in PROVIDERS],
         default=PROVIDERS[0]["name"],
@@ -52,8 +46,6 @@ async def _main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     step_group: list[list[dict]] = []
-    if args.max_steps < 1:
-        parser.error("--max-steps must be at least 1")
 
     prompt = args.prompt
     if prompt is None:
@@ -88,7 +80,6 @@ async def _main(argv: Sequence[str] | None = None) -> int:
             model=provider["model"],
             step_group=step_group,
             user_prompt=prompt,
-            max_steps=args.max_steps,
             # logs_hud implementation is pending for ui componet
             log_hud=None,
             print_fn=log,
@@ -98,7 +89,7 @@ async def _main(argv: Sequence[str] | None = None) -> int:
         print("\nStopped.", file=sys.stderr)
         return 130
 
-    failed = bool(answer) and answer.startswith(("[ERROR]", "Reached maximum"))
+    failed = bool(answer) and answer.startswith("[ERROR]")
     return 1 if failed else 0
 
 

@@ -8,7 +8,6 @@ REQUESTED_CONFIG_TYPES = {
     "end_content_len": int,
     "tool_output_dir": str,
     "keep_recent_step_groups": int,
-    "max_steps": int,
     "compaction_threshold": int,
     "max_output_token": int,
     "max_read_line": int,
@@ -53,3 +52,36 @@ def write_in_file(path: str | Path, content: str) -> str:
     file_path.parent.mkdir(parents=True, exist_ok=True)
     file_path.write_text(content, encoding="utf-8")
     return str(file_path)
+
+
+def format_tool_log(tool_call: dict) -> str:
+    """Format one tool call into a short, readable log line."""
+    name = tool_call["function"]["name"]
+    raw_args = tool_call["function"]["arguments"] or "{}"
+    try:
+        args = json.loads(raw_args)
+    except json.JSONDecodeError:
+        return f"[{name}] {raw_args}"
+
+    if not isinstance(args, dict):
+        return f"[{name}] {raw_args}"
+
+    if name == "read_files":
+        path = args.get("path", "")
+        start = args.get("start_line")
+        end = args.get("end_line")
+        if start is not None and end is not None:
+            return f"[read_files] {path} ({start}-{end})"
+        return f"[read_files] {path}"
+
+    if name == "bash":
+        return f"[bash] {args.get('command', '')}"
+
+    if name == "grep_files":
+        query = args.get("query", "")
+        path = args.get("path")
+        if path:
+            return f"[grep_files] {query} in {path}"
+        return f"[grep_files] {query}"
+
+    return f"[{name}] {raw_args}"

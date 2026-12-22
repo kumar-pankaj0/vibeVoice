@@ -6,7 +6,7 @@ from openai import AsyncOpenAI, OpenAIError
 from src.agents.context import append_step_group, build_messages, estimate_token_count, compact_step_groups
 from src.agents.tools import bash, read_files, grep_files
 from src.agents.tools import tools as agent_tools
-from src.agents.utils import load_config
+from src.agents.utils import format_tool_log, load_config
 
 CONFIG = load_config()
 COMPACTION_THRESHOLD = CONFIG["compaction_threshold"]
@@ -233,10 +233,7 @@ async def run_agent(
 
         for tool_call in tool_calls:
             if print_fn:
-                print_fn(
-                    f"({tool_call['function']['name']})"
-                    f" : {tool_call['function']['arguments']}"
-                )
+                print_fn(format_tool_log(tool_call))
             result = execute_tool(tool_call)
             groups.append(
                 {"role": "tool", "tool_call_id": tool_call["id"], "content": result}

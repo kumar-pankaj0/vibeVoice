@@ -1,0 +1,12 @@
+{
+  "max_token_count": 1000,
+  "start_content_len": 500,
+  "end_content_len": 500,
+  "tool_output_dir": "/tmp/tool_call",
+  "keep_recent_step_groups": 2,
+  "max_steps": 10,
+  "compaction_threshold": 4000,
+  "max_output_token": 4000,
+  "max_read_line": 500,
+  "tool_timeout": 400
+}

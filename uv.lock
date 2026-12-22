@@ -655,6 +655,7 @@ tts = [
 [package.dev-dependencies]
 dev = [
     { name = "pylint" },
+    { name = "pytest" },
 ]
 
 [package.metadata]
@@ -682,7 +683,10 @@ requires-dist = [
 provides-extras = ["dev", "tts"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pylint", specifier = ">=4.0.5" }]
+dev = [
+    { name = "pylint", specifier = ">=4.0.5" },
+    { name = "pytest", specifier = ">=8.0.0" },
+]
 
 [[package]]
 name = "platformdirs"

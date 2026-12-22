@@ -1,9 +1,12 @@
 import shutil
 import subprocess
 
-MAX_OUTPUT_TOKEN = 4000
-MAX_READ_LINE = 500
-TIMEOUT = 400
+from src.agents.utils import load_config
+
+CONFIG = load_config()
+MAX_OUTPUT_TOKEN = CONFIG["max_output_token"]
+MAX_READ_LINE = CONFIG["max_read_line"]
+TIMEOUT = CONFIG["tool_timeout"]
 
 
 def _truncate(text: str, output_limit: int = MAX_OUTPUT_TOKEN):

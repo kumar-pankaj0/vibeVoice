@@ -4,6 +4,7 @@ brain.py — Parakeet Flow v2 (Streaming Edition)
 Receives chunk and commit commands via Unix socket, decodes chunks as they arrive,
 and pastes the stitched final text after session commit.
 """
+import asyncio
 
 import gc
 import os
@@ -52,7 +53,6 @@ _finish_sound = None
 mode_lock = threading.Lock()
 mode = "dictation"
 
-
 def call_agent(text: str, execution_mode: str):
     "call agent and update on hud"
     send_hud("agentlog::Agent running")
@@ -60,7 +60,7 @@ def call_agent(text: str, execution_mode: str):
     def log_to_hud(line: str) -> None:
         send_hud("agentlog::" + line[:900])
 
-    answer = run_agent(text, log_hud=log_to_hud)
+    answer = asyncio.run(run_agent(text, log_hud=log_to_hud))
     send_hud("agentlog::Answer: " + answer[:900])
     _play_finish_sound(mode=execution_mode)
     send_hud("done")

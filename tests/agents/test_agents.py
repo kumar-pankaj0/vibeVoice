@@ -7,6 +7,7 @@ from src.agents import cli, context
 from src.agents.agents import execute_tool, run_agent
 from src.agents.prompts.compaction import COMPACT_SYSTEM_PROMPT
 from src.agents.tools import grep_files, read_files
+from src.agents.tools import tools as agent_tools
 
 
 def make_tool_call(call_id: str, name: str, arguments: str) -> Mock:
@@ -116,7 +117,7 @@ def test_run_agent_reports_error_when_provider_fails():
     )
 
     step_group, answer = asyncio.run(
-        run_agent(client, "test-model", [], "Where is PORT defined?")
+        run_agent(client, "test-model", [], agent_tools = [], user_prompt = "Where is PORT defined?")
     )
 
     assert answer.startswith("[ERROR] simulated Groq failure")
@@ -129,7 +130,7 @@ def test_run_agent_sends_all_tools():
         return_value=make_response(make_message(content="done"))
     )
 
-    step_group, answer = asyncio.run(run_agent(client, "test-model", [], "Find PORT"))
+    step_group, answer = asyncio.run(run_agent(client, "test-model", [], agent_tools, "Find PORT"))
 
     sent_tools = client.chat.completions.create.call_args.kwargs["tools"]
     assert answer == "done"
@@ -137,6 +138,7 @@ def test_run_agent_sends_all_tools():
         "grep_files",
         "read_files",
         "bash",
+        "spawn_subagent",
     }
 
 

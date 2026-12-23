@@ -3,6 +3,7 @@
   "start_content_len": 500,
   "end_content_len": 500,
   "tool_output_dir": "/tmp/tool_call",
+  "subagent_log_dir": "/tmp/subagents",
   "keep_recent_step_groups": 2,
   "compaction_threshold": 4000,
   "max_output_token": 4000,

@@ -209,6 +209,31 @@ tools: list[dict] = [
             },
         },
     },
+
+    {
+            "type" : "function", 
+            "function"  : {
+                "name" : "spawn_subagent", 
+                "description" : "Start a separate helper agent in the background to work on one task while you continue. It returns immediately with the log file path. When the helper agent finishes, its final result is given back to you automatically.", 
+                "parameters" : {
+                        "type": "object", 
+                        "properties" : {
+                            "user_prompt" : {
+                                "type" : "string", 
+                                "description" : "The full, clear task description to give to the background helper agent."
+                                }, 
+                        "subagent_name" : {
+                                "type" : "string", 
+                                "description" : "A short plain name for the background helper agent, used for its log folder and status messages."
+                            } 
+
+                            },
+                        "required" : ["user_prompt", "subagent_name"], 
+                        "additionalProperties": False,
+                    }
+                }
+        }
+
 ]
 
 if __name__ == "__main__":

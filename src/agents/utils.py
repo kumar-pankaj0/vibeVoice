@@ -7,6 +7,7 @@ REQUESTED_CONFIG_TYPES = {
     "start_content_len": int,
     "end_content_len": int,
     "tool_output_dir": str,
+    "subagent_log_dir": str,
     "keep_recent_step_groups": int,
     "compaction_threshold": int,
     "max_output_token": int,

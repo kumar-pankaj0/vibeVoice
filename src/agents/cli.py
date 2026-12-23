@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from openai import AsyncOpenAI
 
 from src.agents.agents import run_agent
+from src.agents.tools import tools as agent_tools
 from src.text_refiner.llm_router import PROVIDERS
 from src.utils.env_manager import check_api
 
@@ -79,6 +80,8 @@ async def _main(argv: Sequence[str] | None = None) -> int:
             client=client,
             model=provider["model"],
             step_group=step_group,
+            agent_tools = agent_tools, 
+            running_subagents=[], 
             user_prompt=prompt,
             # logs_hud implementation is pending for ui componet
             log_hud=None,

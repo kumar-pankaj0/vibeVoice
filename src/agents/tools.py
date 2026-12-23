@@ -209,7 +209,24 @@ tools: list[dict] = [
             },
         },
     },
-
+    {
+        "type": "function",
+        "function": {
+            "name": "wait",
+            "description": "Pause execution for a given number of seconds. Running background helper agents continue during the pause.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "seconds": {
+                        "type": "number",
+                        "description": "Number of seconds to wait. Must be greater than 0.",
+                    }
+                },
+                "required": ["seconds"],
+                "additionalProperties": False,
+            },
+        },
+    },
     {
             "type" : "function", 
             "function"  : {

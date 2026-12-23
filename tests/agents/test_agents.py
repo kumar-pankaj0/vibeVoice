@@ -139,6 +139,7 @@ def test_run_agent_sends_all_tools():
         "read_files",
         "bash",
         "spawn_subagent",
+        "wait",
     }
 
 

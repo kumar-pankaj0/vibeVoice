@@ -85,4 +85,7 @@ def format_tool_log(tool_call: dict) -> str:
             return f"[grep_files] {query} in {path}"
         return f"[grep_files] {query}"
 
+    if name == "wait":
+        return f"[wait] {args.get('seconds', '')}s"
+
     return f"[{name}] {raw_args}"

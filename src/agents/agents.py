@@ -178,13 +178,14 @@ async def call_llm(
     2. When stream is False, pass response to parse_non_stream_response and return its result.
     3. When stream is True, pass response to parse_stream_response and return its result.
     """
+    extra = {"stream_options": {"include_usage": True}} if stream else {}
     response = await client.chat.completions.create(
-        stream_options={"include_usage": True} if stream else None,
         model=model,
         temperature=0.0,
         messages=messages,
         stream=stream,
         tools=tools,
+        **extra,
     )
 
     if not stream:
@@ -284,9 +285,12 @@ def collect_finished_subagents(
                 messages=[{"role": "assistant", "content": content}],
                 print_fn=print_fn,
             )
-            if print_fn:
-                print_fn(f"[subagent] finished: {subagent_name}")
             running_subagents.remove(subagent_task)
+            if print_fn:
+                print_fn(
+                    f"[subagent] finished: {subagent_name} "
+                    f"(result sent to main agent, still running={len(running_subagents)})"
+                )
 
     return step_group
 
@@ -373,6 +377,33 @@ async def run_tool_calls(
         if print_fn:
             print_fn(format_tool_log(tool_call))
 
+        if tool_call["function"]["name"] == "wait":
+            try:
+                args = json.loads(tool_call["function"]["arguments"] or "{}")
+                seconds = float(args["seconds"])
+
+                if seconds <= 0:
+                    raise ValueError("seconds must be greater than 0")
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as err:
+                groups.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tool_call["id"],
+                        "content": f"[ERROR] : {err}",
+                    }
+                )
+                continue
+
+            await asyncio.sleep(seconds)
+            groups.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tool_call["id"],
+                    "content": f"Waited {seconds} seconds.",
+                }
+            )
+            continue
+        
         if tool_call["function"]["name"] == "spawn_subagent":
             # The main agent receives a list (even when empty). Only a subagent receives None
             # from spawn_subagent, so this check blocks a subagent from spawning another subagent.

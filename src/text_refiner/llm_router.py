@@ -12,21 +12,30 @@ from src import log
 from src.utils.env_manager import check_api
 
 # 1. Configuration for our Providers
-# Fallback order: Groq 
-# If Groq fails
-PROVIDERS = [
-    {
+# Fallback order: openRouter
+
+
+"""{
         "name": "Groq",
         "env_var": "GROQ_API_KEY",
         "url": "https://api.groq.com/openai/v1/chat/completions",
         "model": "openai/gpt-oss-20b",
         "description": "Fastest Performance",
         "feature": "Ultra-low latency",
+    }"""
+PROVIDERS = [
+    {
+        "name": "openRouter",
+        "env_var": "OPENROUTER_API_KEY",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "model": "openrouter/free",
+        "description": "Free tier auto-router",
+        "feature": "Automatically picks a free model with tool support",
     }
 ]
 
 # 2. State to remember who is the current leader.
-# We start with Groq (index 0).
+# We start with openRouter (index 0).
 current_provider_index = 0
 # Lock to protect current_provider_index from concurrent read/modify/write races.
 _provider_lock = threading.Lock()

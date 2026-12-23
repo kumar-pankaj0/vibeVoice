@@ -14,24 +14,24 @@ def make_mock_api_error():
 @patch("src.text_refiner.llm_router.check_api")
 @patch("src.text_refiner.llm_router.run_refinement")
 @patch("src.text_refiner.llm_router.os.environ.get")
-def test_router_stays_on_groq_on_failure(mock_env_get, mock_call_api, mock_check_key):
-    """Test that the router returns raw text and stays on Groq, the only provider, if Groq fails."""
+def test_router_stays_on_provider_on_failure(mock_env_get, mock_call_api, mock_check_key):
+    """Test that the router returns raw text and stays on openRouter, the only provider, if it fails."""
     import src.text_refiner.llm_router as router
 
     router.current_provider_index = 0  # Reset state
     mock_env_get.return_value = "fake-key"
 
-    # First call fails on Groq
+    # First call fails on openRouter
     mock_call_api.side_effect = make_mock_api_error()
     result1 = router.refine_text("hello")
 
     assert result1.lower() == "hello"  # Returns raw text immediately
-    assert router.current_provider_index == 0  # Stays on Groq, the only provider
+    assert router.current_provider_index == 0  # Stays on openRouter, the only provider
 
-    # Verify first call used Groq config
+    # Verify first call used openRouter config
     args, kwargs = mock_call_api.call_args_list[0]
-    assert kwargs["base_url"] == "https://api.groq.com/openai/v1"
-    assert kwargs["model"] == "openai/gpt-oss-20b"
+    assert kwargs["base_url"] == "https://openrouter.ai/api/v1"
+    assert kwargs["model"] == "openrouter/free"
 
 
 def test_router_empty_input_returns_empty():

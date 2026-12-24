@@ -82,8 +82,21 @@ def append_step_group(
     This function changes step_groups in place.
     """
     group = []
+    # Build a tool_call_id -> function name map so we can skip compaction for read_files.
+    tool_names = {
+        tc["id"]: tc.get("function", {}).get("name")
+        for msg in messages
+        if msg["role"] == "assistant"
+        for tc in (msg.get("tool_calls") or [])
+    }
     for msg in messages:
-        if msg["role"] == "tool" and estimate_token_count(msg["content"]) > MAX_TOKEN_COUNT:
+        tool_call_id = msg.get("tool_call_id")
+        is_read_file = tool_names.get(tool_call_id) == "read_files"
+        if (
+            msg["role"] == "tool"
+            and not is_read_file
+            and estimate_token_count(msg["content"]) > MAX_TOKEN_COUNT
+        ):
             content = msg["content"]
             start_content = content[:START_CONTENT_LEN]
             end_content = content[-END_CONTENT_LEN:]
@@ -105,8 +118,9 @@ def append_step_group(
                     "content": (
                         "The tool output was compacted because it was too long. "
                         f"The full tool output is saved at this file path: {file_path}\n"
-                        f"Start of the tool output:\n{start_content}\n"
-                        f"End of the tool output:\n{end_content}"
+                        f"{start_content}\n"
+                        "... [middle compacted] ...\n"
+                        f"{end_content}"
                     ),
                 }
             )

@@ -69,7 +69,7 @@ async def _main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     base_url = provider["url"].removesuffix("/chat/completions")
-    client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=30)
+    client = AsyncOpenAI(api_key=api_key, base_url=base_url)
 
     def log(*args, **kwargs) -> None:
         kwargs.setdefault("flush", True)

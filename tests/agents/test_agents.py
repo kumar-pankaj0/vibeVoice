@@ -83,8 +83,8 @@ def test_read_files_valid_and_missing(tmp_path):
     past = read_files(str(sample), 4, 4)
     assert past == "Error: start_line 4 is greater than total lines in file (3 lines)"
 
-    too_many = read_files(str(sample), 1, 501)
-    assert too_many == "Error: too many lines requested. Read at most 500 lines at a time."
+    too_many = read_files(str(sample), 1, 201)
+    assert too_many == "Error: too many lines requested. Read at most 200 lines at a time."
 
     clamped = read_files(str(sample), 0, 1)
     assert clamped.startswith("Showing lines 1-1 of total 3 lines")
@@ -139,7 +139,6 @@ def test_run_agent_sends_all_tools():
         "read_files",
         "bash",
         "spawn_subagent",
-        "wait",
     }
 
 

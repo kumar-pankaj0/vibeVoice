@@ -10,6 +10,7 @@ env/
 ENV/
 .env
 .env.local
+free-api/
 
 tags 
 EALUATION_LOG.md

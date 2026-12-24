@@ -1,12 +1,14 @@
 {
-  "max_token_count": 1000,
+  "max_token_count": 4000,
   "start_content_len": 500,
   "end_content_len": 500,
   "tool_output_dir": "/tmp/tool_call",
   "subagent_log_dir": "/tmp/subagents",
   "keep_recent_step_groups": 2,
-  "compaction_threshold": 4000,
+  "compaction_threshold": 20000,
   "max_output_token": 4000,
-  "max_read_line": 500,
-  "tool_timeout": 400
+  "max_read_line": 200,
+  "max_read_chars": 12000,
+  "tool_timeout": 400,
+  "subagent_timeout": 60
 }

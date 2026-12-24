@@ -15,7 +15,7 @@ def make_mock_api_error():
 @patch("src.text_refiner.llm_router.run_refinement")
 @patch("src.text_refiner.llm_router.os.environ.get")
 def test_router_stays_on_provider_on_failure(mock_env_get, mock_call_api, mock_check_key):
-    """Test that the router returns raw text and stays on openRouter, the only provider, if it fails."""
+    """Test that the router returns raw text and rotates to the next provider if it fails."""
     import src.text_refiner.llm_router as router
 
     router.current_provider_index = 0  # Reset state
@@ -26,7 +26,7 @@ def test_router_stays_on_provider_on_failure(mock_env_get, mock_call_api, mock_c
     result1 = router.refine_text("hello")
 
     assert result1.lower() == "hello"  # Returns raw text immediately
-    assert router.current_provider_index == 0  # Stays on openRouter, the only provider
+    assert router.current_provider_index == 1  # Rotates to localRouter
 
     # Verify first call used openRouter config
     args, kwargs = mock_call_api.call_args_list[0]

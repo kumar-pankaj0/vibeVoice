@@ -7,6 +7,7 @@ CONFIG = load_config()
 MAX_OUTPUT_TOKEN = CONFIG["max_output_token"]
 MAX_READ_LINE = CONFIG["max_read_line"]
 TIMEOUT = CONFIG["tool_timeout"]
+MAX_READ_CHARS= CONFIG["max_read_chars"]
 
 
 def _truncate(text: str, output_limit: int = MAX_OUTPUT_TOKEN):
@@ -101,6 +102,9 @@ def read_files(path: str, start_line: int = 1, end_line: int | None = None):
     total_lines = 0 
     last_line_shown = 0 
     selected_lines = [] 
+    total_chars = 0 
+    stopped_by_size = False
+
     
     if start_line is None:
         start_line = 1 
@@ -120,10 +124,13 @@ def read_files(path: str, start_line: int = 1, end_line: int | None = None):
             for line_number, line_text in enumerate(f, start=1):
                 total_lines = line_number 
                 if line_number >= start_line and line_number <= end_line:
+                    formatted_line = f"{line_number}: {line_text}"
+                    if selected_lines and total_chars + len(formatted_line) > MAX_READ_CHARS:
+                        stopped_by_size = True
+                        continue
                     last_line_shown = line_number 
-                    selected_lines.append(
-                        f"{line_number}: {line_text}"
-                    )
+                    selected_lines.append(formatted_line)
+                    total_chars += len(formatted_line)
                     
     except OSError as err:
         return f"Error reading file '{path}': {err}"
@@ -135,6 +142,10 @@ def read_files(path: str, start_line: int = 1, end_line: int | None = None):
         return f"Error: start_line {start_line} is greater than total lines in file ({total_lines} lines)"
 
     header_line = f"Showing lines {start_line}-{last_line_shown} of total {total_lines} lines"
+    if stopped_by_size:
+        header_line += (
+            f" (stopped at size limit; call read_files with start_line={last_line_shown + 1} to read more)"                
+        ) 
     return header_line + "\n" + "".join(selected_lines)
 
 
@@ -205,24 +216,6 @@ tools: list[dict] = [
                     },
                 },
                 "required": ["command", "cwd"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "wait",
-            "description": "Pause execution for a given number of seconds. Running background helper agents continue during the pause.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "seconds": {
-                        "type": "number",
-                        "description": "Number of seconds to wait. Must be greater than 0.",
-                    }
-                },
-                "required": ["seconds"],
                 "additionalProperties": False,
             },
         },

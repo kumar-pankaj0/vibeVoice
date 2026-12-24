@@ -31,6 +31,14 @@ PROVIDERS = [
         "model": "openrouter/free",
         "description": "Free tier auto-router",
         "feature": "Automatically picks a free model with tool support",
+    },
+    {
+        "name": "localRouter",
+        "env_var": "LOCAL_ROUTER_API_KEY",
+        "url": "http://127.0.0.1:8787/v1/chat/completions",
+        "model": "auto",
+        "description": "Local multi-provider gateway",
+        "feature": "Rotates all free API keys through free-api gateway",
     }
 ]
 

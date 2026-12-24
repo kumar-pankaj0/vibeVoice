@@ -1,6 +1,9 @@
 import asyncio
 import json
+import time
 from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 from openai import AsyncOpenAI, OpenAIError
 
@@ -20,7 +23,7 @@ tools_mapping = {
 
 
 def execute_tool(
-    tool_call,
+    tool_call: dict,
 ) -> str:
     """Run one tool call dict and return its output as a string.
 
@@ -43,7 +46,7 @@ def execute_tool(
         return f"[ERROR] : {e}"
 
 
-def print_usage(usage, print_fn: Callable[..., None], prefix: str = "") -> None:
+def print_usage(usage: Any, print_fn: Callable[..., None], prefix: str = "") -> None:
     """Print token usage counts when the provider returns usage data.
 
     Steps:
@@ -62,7 +65,7 @@ def print_usage(usage, print_fn: Callable[..., None], prefix: str = "") -> None:
 
 def merge_tool_call_deltas(
     tool_calls: dict[int, dict],
-    delta_tool_calls: list,
+    delta_tool_calls: list[Any],
 ) -> dict[int, dict]:
     """Add streamed tool call pieces into the tool_calls dict and return it.
 
@@ -95,7 +98,7 @@ def merge_tool_call_deltas(
 
 
 def parse_non_stream_response(
-    response,
+    response: Any,
     print_fn: Callable[..., None],
 ) -> tuple[str, list[dict]]:
     """Turn a complete non-stream response into reply text and tool call dicts.
@@ -122,7 +125,7 @@ def parse_non_stream_response(
 
 
 async def parse_stream_response(
-    response,
+    response: Any,
     print_fn: Callable[..., None],
 ) -> tuple[str, list[dict]]:
     """Read a streamed response into full reply text and complete tool call dicts.
@@ -202,21 +205,19 @@ async def spawn_subagent(
     agent_tools: list[dict],
     stream: bool = False,
     log_hud: Callable[[str], None] | None = None,
-) -> str:
-    from pathlib import Path
-
+) -> tuple[list[asyncio.Task], str]:
     user_prompt = args.get("user_prompt")
     subagent_name = args.get("subagent_name")
     if not isinstance(user_prompt, str) or not user_prompt.strip():
-        return "[ERROR] missing or empty user_prompt"
+        return running_subagents, "[ERROR] missing or empty user_prompt"
     if not isinstance(subagent_name, str) or not subagent_name.strip():
-        return "[ERROR] missing or empty subagent_name"
+        return running_subagents, "[ERROR] missing or empty subagent_name"
 
     log_dir = Path(CONFIG.get("subagent_log_dir", "/tmp/subagents")) / subagent_name
     log_path = log_dir / "execution_logs.log"
     log_dir.mkdir(parents=True, exist_ok=True)
 
-    def subagent_print_fn(*parts, **kwargs):
+    def subagent_print_fn(*parts: Any, **kwargs: Any) -> None:
         line = " ".join(str(p) for p in parts)
         with open(log_path, "a", encoding="utf-8") as log_file:
             log_file.write(line + kwargs.get("end", "\n"))
@@ -377,33 +378,6 @@ async def run_tool_calls(
         if print_fn:
             print_fn(format_tool_log(tool_call))
 
-        if tool_call["function"]["name"] == "wait":
-            try:
-                args = json.loads(tool_call["function"]["arguments"] or "{}")
-                seconds = float(args["seconds"])
-
-                if seconds <= 0:
-                    raise ValueError("seconds must be greater than 0")
-            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as err:
-                groups.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tool_call["id"],
-                        "content": f"[ERROR] : {err}",
-                    }
-                )
-                continue
-
-            await asyncio.sleep(seconds)
-            groups.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": tool_call["id"],
-                    "content": f"Waited {seconds} seconds.",
-                }
-            )
-            continue
-        
         if tool_call["function"]["name"] == "spawn_subagent":
             # The main agent receives a list (even when empty). Only a subagent receives None
             # from spawn_subagent, so this check blocks a subagent from spawning another subagent.
@@ -463,6 +437,48 @@ async def run_tool_calls(
 
     return groups, running_subagents
 
+async def wait_for_subagent_or_stall(
+    active_subagent: list[asyncio.Task],
+) -> list[str]:
+    """Wait until one subagent finishes or a subagent log file stops changing.
+
+    Steps:
+    1. Loop while active_subagent is not empty.
+    2. Wait up to 30 seconds for any task in active_subagent to finish.
+    3. If any task finished, return an empty list so run_agent collects its result.
+    4. Otherwise, check each running task's execution_logs.log file modified time.
+    5. If a log file has not changed for more than CONFIG["subagent_timeout"] seconds,
+       add a plain status message with the subagent name, wait time, and log path.
+    6. When at least one stall message exists, return the list of messages.
+    7. If active_subagent becomes empty, return an empty list.
+    """
+    while active_subagent:
+        done, _ = await asyncio.wait(
+            active_subagent,
+            timeout=30,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if done:
+            return []
+
+        subagent_checkout_triger: list[str] = []
+        for task_object in active_subagent:
+            subagent_name = task_object.get_name()
+            subagent_logpath = Path(CONFIG["subagent_log_dir"]) / subagent_name / "execution_logs.log"
+            if subagent_logpath.exists():
+                stats = subagent_logpath.stat()
+                edit_gap = time.time() - stats.st_mtime
+                if edit_gap > CONFIG["subagent_timeout"]:
+                    msg = (
+                        f"Subagent '{subagent_name}' has not written to its log for "
+                        f"{int(edit_gap)} seconds. Log file: {subagent_logpath}. "
+                        "You may read that log file to check progress or see if it is stuck."
+                    )
+                    subagent_checkout_triger.append(msg)
+
+        if subagent_checkout_triger:
+            return subagent_checkout_triger
+    return []
 
 async def run_agent(
     client: AsyncOpenAI,
@@ -519,7 +535,19 @@ async def run_agent(
             )
             if not running_subagents:
                 return step_group, full_response
-            await asyncio.wait(running_subagents, return_when=asyncio.FIRST_COMPLETED)
+
+            stall_agents_messages = await wait_for_subagent_or_stall(running_subagents)
+            for stall_messages in stall_agents_messages:
+                step_group = append_step_group(
+                    step_groups=step_group,
+                    messages=[{"role": "assistant", "content": stall_messages}],
+                    print_fn=print_fn,
+                )
+                if print_fn:
+                    print_fn(
+                        f"[subagent] timeout after {CONFIG['subagent_timeout']}s "
+                        f"(still running={len(running_subagents)})"
+                    )
             continue
 
         groups = [

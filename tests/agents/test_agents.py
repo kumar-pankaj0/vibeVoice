@@ -4,7 +4,15 @@ from unittest.mock import AsyncMock, Mock, patch
 from openai import OpenAIError
 
 from src.agents import cli, context
-from src.agents.agents import execute_tool, run_agent
+from src.agents.agents import (
+    CONFIG as AGENT_CONFIG,
+    collect_finished_subagents,
+    execute_tool,
+    run_agent,
+    run_tool_calls,
+    spawn_subagent,
+)
+from src.agents.prompts.agent import AGENT_SYSTEM_PROMPT
 from src.agents.prompts.compaction import COMPACT_SYSTEM_PROMPT
 from src.agents.tools import grep_files, read_files
 from src.agents.tools import tools as agent_tools
@@ -116,8 +124,21 @@ def test_run_agent_reports_error_when_provider_fails():
         side_effect=OpenAIError("simulated Groq failure")
     )
 
+    
+    user_prompt="Where is PORT defined?",
+    step_group = [
+        [
+            {"role": "user", "content": user_prompt}
+        ]
+    ]
     step_group, answer = asyncio.run(
-        run_agent(client, "test-model", [], agent_tools = [], user_prompt = "Where is PORT defined?")
+        run_agent(
+            client = client,
+            model = "test-model",
+            step_group=step_group,
+            agent_tools=[],
+            system_prompt=AGENT_SYSTEM_PROMPT,
+        )
     )
 
     assert answer.startswith("[ERROR] simulated Groq failure")
@@ -129,8 +150,21 @@ def test_run_agent_sends_all_tools():
     client.chat.completions.create = AsyncMock(
         return_value=make_response(make_message(content="done"))
     )
-
-    step_group, answer = asyncio.run(run_agent(client, "test-model", [], agent_tools, "Find PORT"))
+    user_prompt="Find PORT"
+    step_group = [
+        [
+            {"role": "user", "content": user_prompt}
+        ]
+    ]    
+    step_group, answer = asyncio.run(
+        run_agent(
+            client = client, 
+            model = "test-model", 
+            step_group = [], 
+            agent_tools = agent_tools, 
+            system_prompt = AGENT_SYSTEM_PROMPT,
+        ) 
+    )
 
     sent_tools = client.chat.completions.create.call_args.kwargs["tools"]
     assert answer == "done"
@@ -143,7 +177,7 @@ def test_run_agent_sends_all_tools():
 
 
 def test_cli_prints_step_log_and_answer(capsys):
-    async def fake_run_agent(client, model, step_group, user_prompt, **kwargs):
+    async def fake_run_agent(client, model, step_group,**kwargs):
         kwargs["print_fn"]('Step 1 tool: grep_files {"query": "PORT"}')
         kwargs["print_fn"]("Step 1 result: app.py:1: PORT = 8080")
         kwargs["print_fn"]("PORT is 8080.")
@@ -178,25 +212,6 @@ def test_cli_ctrl_c_stops_early(capsys):
     assert "Stopped." in captured.err
 
 
-def test_cli_returns_failure_when_agent_reports_error(capsys):
-    error = "[ERROR] All providers failed: missing key"
-
-    async def fake_run_agent(client, model, step_group, user_prompt, **kwargs):
-        kwargs["print_fn"](error)
-        return step_group, error
-
-    with (
-        patch("src.agents.cli.check_api"),
-        patch("src.agents.cli.os.getenv", return_value="fake-key"),
-        patch("src.agents.cli.AsyncOpenAI"),
-        patch("src.agents.cli.run_agent", side_effect=fake_run_agent),
-    ):
-        code = cli.main(["hello"])
-
-    assert code == 1
-    assert error in capsys.readouterr().out
-
-
 def test_token_count_estimates_from_characters():
     assert context.estimate_token_count(None) == 0
     assert context.estimate_token_count("") == 0
@@ -207,16 +222,20 @@ def test_token_count_estimates_from_characters():
 def test_get_messages_list_flattens_step_groups():
     groups = [
         [
+            {"role": "user", "content":"do the task"},
             {"role": "assistant", "content": None, "tool_calls": []},
             {"role": "tool", "tool_call_id": "call_1", "content": "ok"},
         ]
     ]
 
-    step_groups, messages = context.build_messages(groups, "do the task")
+    step_groups, messages = context.build_messages(
+        step_groups = groups, 
+        system_prompt = AGENT_SYSTEM_PROMPT
+    ) 
 
     assert messages[0]["role"] == "system"
     assert messages[1] == {"role": "user", "content": "do the task"}
-    assert messages[2:] == groups[0]
+    assert messages[1:] == groups[0]
 
 
 def test_append_store_group_stores_long_tool_result(tmp_path, monkeypatch):
@@ -288,3 +307,206 @@ def test_compaction_summarizes_old_groups_and_keeps_recent():
     assert "step 5" not in prompt_messages[1]["content"]
     assert "step 6" not in prompt_messages[1]["content"]
      
+
+def test_cli_returns_failure_when_agent_reports_error(capsys):
+    error = "All providers failed: missing key"
+
+    with (
+        patch("src.agents.cli.check_api"),
+        patch("src.agents.cli.os.getenv", return_value="fake-key"),
+        patch("src.agents.cli.AsyncOpenAI"),
+        patch("src.agents.cli.run_agent", side_effect=OpenAIError(error)),
+    ):
+        code = cli.main(["hello"])
+
+    assert code == 1
+    assert f"[ERROR] {error}" in capsys.readouterr().err
+
+
+def test_cli_multi_turn_keeps_history_and_exits_on_eof():
+    seen_histories = []
+
+    async def fake_run_agent(client, model, step_group, **kwargs):
+        seen_histories.append([list(group) for group in step_group])
+        reply = f"reply {len(seen_histories)}"
+        new_step_group = list(step_group) + [[{"role": "assistant", "content": reply}]]
+        return new_step_group, reply
+
+    with (
+        patch("src.agents.cli.check_api"),
+        patch("src.agents.cli.os.getenv", return_value="mock-api_key"),
+        patch("src.agents.cli.AsyncOpenAI", return_value=AsyncMock()),
+        patch(
+            "builtins.input",
+            side_effect=["first_question", "second question", EOFError],
+        ),
+        patch("src.agents.cli.run_agent", side_effect=fake_run_agent),
+    ):
+        code: int = cli.main([])
+
+    assert code == 130
+    assert seen_histories == [
+        [[{"role": "user", "content": "first_question"}]],
+        [
+            [{"role": "user", "content": "first_question"}],
+            [{"role": "assistant", "content": "reply 1"}],
+            [{"role": "user", "content": "second question"}],
+        ],
+    ]
+
+
+def test_cli_ctrl_c_in_multi_turn_continues_chat(capsys):
+    """Task: Check that pressing Ctrl+C during one chat turn does not exit the CLI loop.
+
+    What this test checks:
+    When KeyboardInterrupt happens during turn 1, agent_loop_handler prints
+    "Turn stopped." to stderr, stays inside the while True loop, and runs turn 2.
+    """
+    with (
+        patch("src.agents.cli.check_api"),
+        patch("src.agents.cli.os.getenv", return_value="fake-key"),
+        patch("src.agents.cli.AsyncOpenAI"),
+        patch(
+            "builtins.input",
+            side_effect=["first question", "second question", EOFError],
+        ),
+        patch(
+            "src.agents.cli.run_agent",
+            side_effect=[KeyboardInterrupt, ([], "ok")],
+        ) as mock_run_agent,
+    ):
+        code = cli.main([])
+
+    assert code == 130
+    assert "Turn stopped." in capsys.readouterr().err
+    assert mock_run_agent.call_count == 2
+
+
+def test_spawn_subagent_and_collect_finished_result(tmp_path, monkeypatch):
+    """Task: Check that a finished background subagent sends its result to step_group as a user message.
+
+    What this test checks:
+    spawn_subagent starts a background task in running_subagents, waits for it to
+    finish, and collect_finished_subagents adds its result into step_group with
+    role "user" and removes the finished task from running_subagents.
+    """
+    monkeypatch.setitem(AGENT_CONFIG, "subagent_log_dir", str(tmp_path))
+
+    async def _run():
+        with patch(
+            "src.agents.agents.run_agent",
+            new=AsyncMock(return_value=([], "subagent answer")),
+        ):
+            running, _ = await spawn_subagent(
+                client=AsyncMock(),
+                model="test-model",
+                args={"user_prompt": "do work", "subagent_name": "worker"},
+                step_group=[[{"role": "user", "content": "do work"}]],
+                running_subagents=[],
+                agent_tools=agent_tools,
+            )
+            await running[0]
+            return collect_finished_subagents([], running, print_fn=lambda *a, **k: None), running
+
+    step_group, running = asyncio.run(_run())
+
+    assert running == []
+    assert step_group[-1][0]["role"] == "user"
+    assert "subagent answer" in step_group[-1][0]["content"]
+
+
+def test_subagent_cannot_spawn_another_subagent():
+    """Task: Check that a subagent is blocked from calling spawn_subagent.
+
+    What this test checks:
+    When running_subagents is None (which only happens inside a subagent),
+    run_tool_calls rejects spawn_subagent and returns an error tool message.
+    """
+    tool_calls = [
+        {
+            "id": "call_123", 
+            "function": {
+                "name": "spawn_subagent", 
+                "arguments": '{"user_prompt": "fake user_prompt", "subagent_name": "fake subagents-name"}',
+            }
+        }
+    ]
+    with patch("src.agents.agents.run_agent") as mock_run_agent:
+        groups, subagents = asyncio.run(
+            run_tool_calls(
+                client = AsyncMock(), 
+                model = "temp_model", 
+                tool_calls = tool_calls,
+                agent_tools = agent_tools,
+                groups = [], 
+                running_subagents = None, 
+                print_fn = print,
+            ) 
+        ) 
+
+    assert subagents is None 
+    assert groups == [
+        {
+            "role": "tool", 
+            "tool_call_id": "call_123", 
+            "content": "[ERROR] subagents cannot spawn other subagents"
+        }
+    ]
+    mock_run_agent.assert_not_called() 
+
+def test_read_files_stops_at_max_read_chars(tmp_path, monkeypatch):
+    """Task: Check that read_files stops at MAX_READ_CHARS and shows the next start_line.
+
+    What this test checks:
+    When a file fits within MAX_READ_LINE lines but has more characters than
+    MAX_READ_CHARS, read_files stops cleanly on a whole line and tells the caller
+    which start_line to use next.
+    """
+    monkeypatch.setattr("src.agents.tools.MAX_READ_CHARS", 40)
+    
+    file_content = "text one , text two , text three, text fourth, text five, text six \n" * 20 
+    file_to_read = tmp_path / 'tmp.py'
+    file_to_read.write_text(file_content)
+    content = read_files(str(file_to_read),1,10)
+    assert "(stopped at size limit; call read_files with start_line=2 to read more)" in content 
+    assert "2: text one" not in content
+
+def test_append_step_group_skips_compaction_for_read_files(tmp_path, monkeypatch):
+    """Task: Check that append_step_group skips saving long read_files outputs to disk.
+
+    What this test checks:
+    Long read_files tool results stay whole inside step_groups, while long bash
+    tool results are still saved to TOOL_OUTPUT_DIR and shortened.
+    """
+    monkeypatch.setattr("src.agents.context.MAX_TOKEN_COUNT", 10)
+    monkeypatch.setattr("src.agents.context.TOOL_OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr("src.agents.context.START_CONTENT_LEN", 3)
+    monkeypatch.setattr("src.agents.context.END_CONTENT_LEN", 3)
+    
+    step_groups = []
+    long_output = "1. line one" * 20
+    messages = [
+        {
+            "role": "assistant", 
+            "content": "", 
+            "tool_calls": [ 
+                {
+                    "id": "call_123",
+                    "function": {"name": "read_files"},
+                }
+            ],
+         }, 
+        {"role": "tool", "tool_call_id": "call_123", "content": long_output},
+    ] 
+    step_group = context.append_step_group(step_groups, messages)
+    tool_file_path = tmp_path / "call_123" / "content.md" 
+
+    assert not tool_file_path.exists()
+    assert {"role": "tool", "tool_call_id": "call_123", "content": long_output} in step_group[0]
+
+
+
+
+
+
+

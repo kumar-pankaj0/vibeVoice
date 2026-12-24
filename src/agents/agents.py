@@ -9,6 +9,7 @@ from openai import AsyncOpenAI, OpenAIError
 
 from src.agents.context import append_step_group, build_messages, estimate_token_count, compact_step_groups
 from src.agents.tools import bash, read_files, grep_files
+from src.agents.prompts.agent import SUBAGENT_SYSTEM_PROMPT
 from src.agents.tools import tools as agent_tools
 from src.agents.utils import format_tool_log, load_config
 
@@ -226,10 +227,10 @@ async def spawn_subagent(
         run_agent(
             client=client,
             model=model,
-            step_group=step_group,
+            step_group=[[{"role": "user", "content": user_prompt}]],
+            system_prompt=SUBAGENT_SYSTEM_PROMPT,
             agent_tools=agent_tools,
             running_subagents=None,
-            user_prompt=user_prompt,
             print_fn=subagent_print_fn,
             stream=stream,
         ),
@@ -283,7 +284,7 @@ def collect_finished_subagents(
             content = create_subagent_result_message(subagent_name, subagent_task)
             step_group = append_step_group(
                 step_groups=step_group,
-                messages=[{"role": "assistant", "content": content}],
+                messages=[{"role": "user", "content": content}],
                 print_fn=print_fn,
             )
             running_subagents.remove(subagent_task)
@@ -301,7 +302,7 @@ async def compact_if_needed(
     model: str,
     step_group: list[list[dict]],
     messages: list[dict],
-    user_prompt: str,
+    system_prompt: str,
     print_fn: Callable[..., None] = print,
 ) -> tuple[list[list[dict]], list[dict], str | None]:
     """Summarize old step groups when the estimated token count is over the limit.
@@ -327,13 +328,17 @@ async def compact_if_needed(
         return step_group, messages, None
 
     try:
+        # user_prompt also have in step_groups, so user_prompt also compacting and its right behaviour 
         old_group_count = len(step_group)
         if print_fn:
             print_fn(
                 f"[compact] starting (tokens={total_tokens}, limit={COMPACTION_THRESHOLD}, groups={old_group_count})"
             )
         step_group = await compact_step_groups(client, model, step_group)
-        step_group, messages = build_messages(step_group, user_prompt)
+        step_group, messages = build_messages(
+            step_groups=step_group,
+            system_prompt=system_prompt
+        )
         if print_fn:
             new_tokens = sum(
                 estimate_token_count(msg.get("content"))
@@ -359,7 +364,7 @@ async def run_tool_calls(
     agent_tools: list[dict],
     groups: list[dict], 
     running_subagents: list[asyncio.Task] | None,
-    print_fn: Callable[..., None],
+    print_fn: Callable[..., None] | None= None,
 ) -> tuple[list[dict], list[asyncio.Task] | None]:
     """Run every tool call from one model reply and append the tool messages to groups.
 
@@ -485,7 +490,7 @@ async def run_agent(
     model: str,
     step_group: list[list[dict]],
     agent_tools: list[dict],
-    user_prompt: str,
+    system_prompt: str,
     print_fn: Callable[..., None] = print,
     running_subagents: list[asyncio.Task] | None = None,
     stream: bool = False,
@@ -507,9 +512,12 @@ async def run_agent(
     while True:
 
         step_group = collect_finished_subagents(step_group, running_subagents, print_fn)
-        step_group, messages = build_messages(step_group, user_prompt)
+        step_group, messages = build_messages(
+            step_groups=step_group,
+            system_prompt=system_prompt,
+        )
         step_group, messages, error = await compact_if_needed(
-            client, model, step_group, messages, user_prompt, print_fn
+            client, model, step_group, messages, system_prompt, print_fn
         )
         if error:
             return step_group, error

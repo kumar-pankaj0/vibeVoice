@@ -2,7 +2,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 from openai import AsyncOpenAI
-from src.agents.prompts.agent import AGENT_SYSTEM_PROMPT
 from src.agents.prompts.compaction import build_compact_user_prompt, COMPACT_SYSTEM_PROMPT
 from src.agents.utils import load_config, write_in_file
 
@@ -28,7 +27,7 @@ def estimate_token_count(content: str | None) -> int:
     return len(content or "") // 4
 
 
-def build_messages(step_groups: list[list[dict]], user_prompt: str) -> tuple[list[list[dict]], list[dict]]:
+def build_messages(step_groups: list[list[dict]],system_prompt: str) -> tuple[list[list[dict]], list[dict]]:
     """Build the message list for one model call.
 
     The list starts with the system prompt and the user prompt.
@@ -44,9 +43,9 @@ def build_messages(step_groups: list[list[dict]], user_prompt: str) -> tuple[lis
 
     This function does not change step_groups.
     """
+    # user_prompt already have inside step_groups at index 0( list[str] form)
     messages = [
-        {"role": "system", "content": AGENT_SYSTEM_PROMPT},
-        {"role": "user", "content": user_prompt},
+        {"role": "system", "content": system_prompt},
     ]
     for group in step_groups:
         messages.extend(group)
@@ -124,9 +123,7 @@ def append_step_group(
                     ),
                 }
             )
-        elif msg["role"] == "tool":
-            group.append(msg)
-        elif msg["role"] == "assistant":
+        elif msg["role"] in ("tool", "user", "assistant"):
             group.append(msg)
 
     # The newest step goes at the end so the order matches the conversation order.
@@ -178,7 +175,7 @@ async def compact_step_groups(
     # A step group is a list of messages, so this group holds the one summary message.
     summary_group = [
         {
-            "role": "assistant",
+            "role": "user",
             "content": f"Summary of earlier steps:\n{summary}",
         }
     ]
